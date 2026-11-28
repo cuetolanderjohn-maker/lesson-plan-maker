@@ -266,6 +266,12 @@ Return ONLY a valid JSON object matching this exact schema:
     "lesson": "string",
     "references": "string"
   },
+  "integrations": {
+    "laudatoSi": "English statement connecting this lesson to caring for God's creation and the environment (required for Science)",
+    "justiceAndPeace": "English statement connecting this lesson to fairness, safety, and kindness toward others (required for Science)",
+    "genderAndDevelopment": "English statement connecting this lesson to equal participation of boys and girls (required for Science)",
+    "lccpCare": "English statement connecting this lesson to Augustinian care, stewardship, and gratitude (required for Science)"
+  },
   "learningCompetencies": "string",
   "valuesStatement": "string",
   "procedures": {
@@ -468,6 +474,24 @@ export function parseLessonPlanResponse(
         l.subjectMatter?.references ||
         "Early Beginnings Kinder worktext",
     },
+    ...(l.integrations || (l.subject || "").toLowerCase().includes("science")
+      ? {
+          integrations: {
+            laudatoSi:
+              l.integrations?.laudatoSi ||
+              `Appreciate and care for God's creation as we explore ${l.subjectMatter?.lesson || "this Science lesson"}.`,
+            justiceAndPeace:
+              l.integrations?.justiceAndPeace ||
+              `Show respect, kindness, and responsibility toward classmates and our shared environment.`,
+            genderAndDevelopment:
+              l.integrations?.genderAndDevelopment ||
+              `Both boys and girls participate equally in observing, discovering, and caring for the world around us.`,
+            lccpCare:
+              l.integrations?.lccpCare ||
+              `Practice Augustinian care and grateful stewardship in our daily actions.`,
+          },
+        }
+      : {}),
     learningCompetencies: l.learningCompetencies || "",
     valuesStatement: l.valuesStatement || "",
     procedures: {

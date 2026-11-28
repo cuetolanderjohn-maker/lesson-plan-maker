@@ -1334,6 +1334,82 @@ const LccpTableEditor: React.FC<{
             </td>
           </tr>
 
+          {/* Science Color-Coded Integration Rows (Matching Filipino MATATAG Color Format in English) */}
+          {plan.subject.toLowerCase().includes("science") &&
+            (
+              [
+                {
+                  key: "laudatoSi" as const,
+                  label: "Laudato Si",
+                  bgColor: "#93C37D",
+                  defaultVal: `Appreciate and care for God's creation as we explore ${plan.subjectMatter.lesson || "this Science lesson"}.`,
+                },
+                {
+                  key: "justiceAndPeace" as const,
+                  label: "Justice and Peace Education",
+                  bgColor: "#A34500",
+                  defaultVal:
+                    "Show respect, kindness, and responsibility toward classmates and our shared environment.",
+                },
+                {
+                  key: "genderAndDevelopment" as const,
+                  label: "Gender and Development",
+                  bgColor: "#B4A6D5",
+                  defaultVal:
+                    "Both boys and girls participate equally in observing, discovering, and caring for the world around us.",
+                },
+                {
+                  key: "lccpCare" as const,
+                  label: "LCCP- Care",
+                  bgColor: "#FF9900",
+                  defaultVal:
+                    "Practice Augustinian care and grateful stewardship in our daily actions.",
+                },
+              ] as const
+            ).map((row) => {
+              const currentIntegrations = plan.integrations || {
+                laudatoSi: `Appreciate and care for God's creation as we explore ${plan.subjectMatter.lesson || "this Science lesson"}.`,
+                justiceAndPeace:
+                  "Show respect, kindness, and responsibility toward classmates and our shared environment.",
+                genderAndDevelopment:
+                  "Both boys and girls participate equally in observing, discovering, and caring for the world around us.",
+                lccpCare:
+                  "Practice Augustinian care and grateful stewardship in our daily actions.",
+              };
+              const val = currentIntegrations[row.key] || row.defaultVal;
+              return (
+                <tr key={row.key}>
+                  <td
+                    className="p-2.5 border border-black font-bold align-middle"
+                    style={{ backgroundColor: row.bgColor }}
+                  >
+                    {row.label}
+                  </td>
+                  <td
+                    colSpan={2}
+                    className="p-2.5 border border-black align-middle italic"
+                    style={{ backgroundColor: row.bgColor }}
+                  >
+                    {isEditing ? (
+                      <textarea
+                        rows={2}
+                        value={val}
+                        onChange={(e) =>
+                          updateField("integrations", {
+                            ...currentIntegrations,
+                            [row.key]: e.target.value,
+                          })
+                        }
+                        className="w-full bg-white/85 border border-amber-400 rounded px-2 py-1 text-black not-italic"
+                      />
+                    ) : (
+                      <span>{val}</span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+
           {/* Optional Row 4: III - Learning Competencies */}
           {(plan.learningCompetencies?.trim() || isEditing) && (
             <tr>

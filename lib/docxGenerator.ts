@@ -1541,6 +1541,67 @@ export async function generateLccpDocx(
       ],
     }),
 
+    // Science Color-Coded Integration Rows (Matching Filipino MATATAG Color Format in English)
+    ...(plan.subject.toLowerCase().includes("science")
+      ? [
+          {
+            label: "Laudato Si",
+            fill: "93C37D",
+            value:
+              plan.integrations?.laudatoSi ||
+              `Appreciate and care for God's creation as we explore ${plan.subjectMatter.lesson || "this Science lesson"}.`,
+          },
+          {
+            label: "Justice and Peace Education",
+            fill: "A34500",
+            value:
+              plan.integrations?.justiceAndPeace ||
+              "Show respect, kindness, and responsibility toward classmates and our shared environment.",
+          },
+          {
+            label: "Gender and Development",
+            fill: "B4A6D5",
+            value:
+              plan.integrations?.genderAndDevelopment ||
+              "Both boys and girls participate equally in observing, discovering, and caring for the world around us.",
+          },
+          {
+            label: "LCCP- Care",
+            fill: "FF9900",
+            value:
+              plan.integrations?.lccpCare ||
+              "Practice Augustinian care and grateful stewardship in our daily actions.",
+          },
+        ].map(
+          (row) =>
+            new TableRow({
+              children: [
+                new TableCell({
+                  shading: {
+                    fill: row.fill,
+                    type: ShadingType.CLEAR,
+                    color: "auto",
+                  },
+                  borders: STANDARD_BORDERS,
+                  margins: CELL_PADDING,
+                  children: [p(row.label, { bold: true, size: 22 })],
+                }),
+                new TableCell({
+                  columnSpan: 2,
+                  shading: {
+                    fill: row.fill,
+                    type: ShadingType.CLEAR,
+                    color: "auto",
+                  },
+                  borders: STANDARD_BORDERS,
+                  margins: CELL_PADDING,
+                  children: [p(row.value, { italic: true, size: 22 })],
+                }),
+              ],
+            })
+        )
+      : []),
+
     // Optional Row 4: III - Learning Competencies (when present, e.g. Science Weeks 6-7)
     ...(plan.learningCompetencies && plan.learningCompetencies.trim().length > 0
       ? [

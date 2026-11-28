@@ -350,6 +350,16 @@ export const sampleK2SciencePlan: LccpLearningPlan = {
     lesson: "Care for the Sense Organs",
     references: "Early Beginnings: Science Kinder worktext, pp. 21-25",
   },
+  integrations: {
+    laudatoSi:
+      "Appreciate God's gift of the five senses by observing and caring for nature and our clean surroundings.",
+    justiceAndPeace:
+      "Show kindness and respect for everyone by using gentle words, listening well, and keeping our bodies safe.",
+    genderAndDevelopment:
+      "Both boys and girls practice healthy daily habits to care for their eyes, ears, nose, tongue, and skin equally.",
+    lccpCare:
+      "Practice personal hygiene and grateful stewardship of our bodies as a reflection of Augustinian care.",
+  },
   learningCompetencies:
     "Demonstrate awareness of proper ways to care for the sense organs to keep the body healthy and safe.",
   valuesStatement:

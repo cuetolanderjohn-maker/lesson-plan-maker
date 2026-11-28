@@ -145,6 +145,12 @@ export interface LccpLearningPlan {
     lesson: string;
     references: string;
   };
+  integrations?: {
+    laudatoSi: string;
+    justiceAndPeace: string;
+    genderAndDevelopment: string;
+    lccpCare: string;
+  };
   learningCompetencies: string;
   valuesStatement: string;
   procedures: {

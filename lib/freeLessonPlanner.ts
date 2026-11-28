@@ -338,6 +338,16 @@ function buildFreeLccpPlan(
       lesson: topic,
       references: bookRef,
     },
+    ...(meta.subject === "science"
+      ? {
+          integrations: {
+            laudatoSi: `Appreciate and care for God's creation as we explore "${topic}" in our environment.`,
+            justiceAndPeace: `Show respect, kindness, and safety toward classmates while learning about "${topic}".`,
+            genderAndDevelopment: `Both boys and girls participate equally in observing and discovering concepts in "${topic}".`,
+            lccpCare: `Practice Augustinian care, curiosity, and grateful stewardship in our daily life.`,
+          },
+        }
+      : {}),
     learningCompetencies:
       meta.subject === "science" || meta.subject === "language"
         ? `Demonstrate understanding of "${topic}" by identifying key concepts and participating actively in class activities.`
