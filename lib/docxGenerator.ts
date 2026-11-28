@@ -1595,7 +1595,7 @@ export async function generateLccpDocx(
                   },
                   borders: STANDARD_BORDERS,
                   margins: CELL_PADDING,
-                  children: [p(row.value, { italic: true, size: 22 })],
+                  children: [p(row.value, { italics: true, size: 22 })],
                 }),
               ],
             })
