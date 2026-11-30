@@ -5,6 +5,7 @@ import { saveAs } from "file-saver";
 import type { LessonPlan, TeacherProfile } from "./types";
 import { LCCP_CREST_BASE64 } from "./schoolLogos";
 import { getInternalGeminiKey } from "./sampleData";
+import { extractBlinkshotLessonContext } from "./blinkshotGenerator";
 
 export type SlideBotStage =
   | "input"
@@ -522,296 +523,572 @@ Analyze the attached slide template image and return ONLY valid JSON with this e
 }
 
 /**
- * Instant Lesson Plan -> SlideBot Structured Outline Mapper (offline-safe & language-aligned)
+ * Instant Lesson Plan -> SlideBot 10-Slide Classroom Standard Outline Mapper
+ * Focused strictly on lesson context, story (when present), guide questions, and classroom activities.
  */
 export function buildInitialLessonOutline(
   plan: LessonPlan,
-  profile?: TeacherProfile,
+  _profile?: TeacherProfile,
   targetPageCount?: number
 ): SlideBotOutlinePage[] {
   const isFilipino = plan.templateType === "matatag";
-  const schoolName =
-    (plan.templateType === "lccp" ? plan.header?.institution : undefined) ||
-    profile?.schoolName ||
-    "LA CONSOLACION COLLEGE-PASIG";
-
+  const ctx = extractBlinkshotLessonContext(plan);
   let pages: SlideBotOutlinePage[] = [];
 
   if (isFilipino) {
-    const title = plan.subjectMatter.paksa || "Banghay-Aralin sa Filipino";
-    const teacher =
-      plan.signatories?.preparedBy ||
-      profile?.teacherNameFilipino ||
-      "Bb. Kathrynn Ross L. Acola";
+    const title = plan.subjectMatter.paksa || "Aralin sa Filipino";
+    const wika = plan.subjectMatter.wika?.trim() || "";
     const grade = plan.gradeSection || "Grade 1";
+    const allSteps = (plan.procedures?.discussion?.steps || [])
+      .map((s) => cleanLine(s, 135))
+      .filter(Boolean);
+    const guideQs = (plan.procedures?.discussion?.guideQuestions || [])
+      .map((q) => cleanLine(q, 130))
+      .filter(Boolean);
+    const deepeningQs = (plan.procedures?.discussion?.deepening || [])
+      .map((q) => cleanLine(q, 130))
+      .filter(Boolean);
+    const summaryLines = (plan.procedures?.summary || "")
+      .split("\n")
+      .map((l) => cleanLine(l, 135))
+      .filter(Boolean);
+    const formativeLines = (plan.assessment?.formative || "")
+      .split("\n")
+      .map((l) => cleanLine(stripAnswerHints(l), 130))
+      .filter(Boolean);
+    const summativeLines = (plan.assessment?.summativeItems || [])
+      .map((item) => cleanLine(stripAnswerHints(item), 130))
+      .filter(Boolean);
+    const motivationLines = (plan.procedures?.motivation || "")
+      .split("\n")
+      .map((l) => cleanLine(l, 125))
+      .filter(Boolean)
+      .slice(0, 4);
 
-    const integrations = [
-      plan.integrations?.laudatoSi
-        ? {
-            label: "Laudato Si",
-            text: cleanLine(plan.integrations.laudatoSi, 115),
-            bgColor: "#93C37D",
-          }
-        : null,
-      plan.integrations?.justiceAndPeace
-        ? {
-            label: "Justice and Peace Education",
-            text: cleanLine(plan.integrations.justiceAndPeace, 115),
-            bgColor: "#A34500",
-          }
-        : null,
-      plan.integrations?.genderAndDevelopment
-        ? {
-            label: "Gender and Development",
-            text: cleanLine(plan.integrations.genderAndDevelopment, 115),
-            bgColor: "#B4A6D5",
-          }
-        : null,
-      plan.integrations?.lccpCare
-        ? {
-            label: "LCCP- Care",
-            text: cleanLine(plan.integrations.lccpCare, 115),
-            bgColor: "#FF9900",
-          }
-        : null,
-    ].filter(Boolean) as Array<{ label: string; text: string; bgColor: string }>;
+    const coverContent = [
+      `Asignatura: Filipino • ${grade}`,
+      wika ? `Kasanayang Pangwika: ${cleanLine(wika, 110)}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
 
-    pages = [
-      {
-        page: 1,
-        theme: "Pabalat ng Aralin",
-        title,
-        content: [
-          `Asignatura: Filipino • ${grade}`,
-          `Paaralan: ${schoolName}`,
-          `Guro: ${teacher}`,
-          plan.dateCoverage || plan.schoolYear || "S.Y. 2026-2027",
-        ].join("\n"),
-      },
-      {
-        page: 2,
-        theme: "Mga Layunin",
-        title: "Ano ang Ating Matututuhan Ngayon?",
-        content:
-          (plan.objectives || [])
-            .filter(Boolean)
-            .slice(0, 5)
-            .map((o) => cleanLine(o, 130))
-            .join("\n") || `Mauunawaan ang aralin tungkol sa ${title}.`,
-      },
-      {
-        page: 3,
-        theme: "Pagganyak",
-        title: "Tingnan at Pag-isipan Natin!",
-        content:
-          (plan.procedures?.motivation || "")
-            .split("\n")
-            .map((l) => cleanLine(l, 125))
-            .filter(Boolean)
-            .slice(0, 4)
-            .join("\n") || `Pagmasdan ang larawan tungkol sa ${title}.`,
-      },
-      {
-        page: 4,
-        theme: "Pagtalakay ng Aralin",
-        title,
-        content:
-          (plan.procedures?.discussion?.steps || [])
-            .filter(Boolean)
-            .slice(0, 5)
-            .map((s) => cleanLine(s, 135))
-            .join("\n") || `Talakayin ang mahahalagang konsepto sa ${title}.`,
-      },
-      {
-        page: 5,
-        theme: "Gabay na Tanong",
-        title: "Pag-usapan Natin!",
-        content:
-          (plan.procedures?.discussion?.guideQuestions || [])
-            .filter(Boolean)
-            .slice(0, 5)
-            .map((q) => cleanLine(q, 130))
-            .join("\n") || `Ano ang mahalagang aral mula sa ${title}?`,
-      },
-      {
-        page: 6,
-        theme: "Pagpapahalaga at Integrasyon",
-        title: "Mabuting Aral at Pagpapahalaga",
-        content: [
-          plan.procedures?.valuesIntegration
-            ? cleanLine(plan.procedures.valuesIntegration, 135)
-            : "",
-          ...integrations.map((i) => `${i.label}: ${i.text}`),
-        ]
-          .filter(Boolean)
-          .join("\n"),
-        integrations,
-      },
-      {
-        page: 7,
-        theme: "Pagsasanay",
-        title: plan.assessment?.summativeInstruction
-          ? cleanLine(plan.assessment.summativeInstruction, 85)
-          : "Subukan Natin!",
-        content:
-          (plan.assessment?.summativeItems || [])
-            .filter(Boolean)
-            .slice(0, 5)
-            .map((item) => cleanLine(stripAnswerHints(item), 130))
-            .join("\n") || `Sagutan ang pagsasanay tungkol sa ${title}.`,
-      },
-      {
-        page: 8,
-        theme: "Paglalahat at Takdang-Aralin",
-        title: "Tandaan at Gawin sa Bahay",
-        content:
-          [
-            plan.procedures?.summary
-              ? cleanLine(plan.procedures.summary, 135)
-              : "",
-            plan.assignment ? cleanLine(plan.assignment, 135) : "",
-          ]
-            .filter(Boolean)
-            .join("\n") || `Balik-aralan ang ${title} sa bahay.`,
-      },
-    ];
+    const objectivesContent =
+      (plan.objectives || [])
+        .filter(Boolean)
+        .slice(0, 4)
+        .map((o) => cleanLine(o, 130))
+        .join("\n") || `Mauunawaan ang aralin tungkol sa ${title}.`;
+
+    const warmUpContent =
+      motivationLines.join("\n") || `Pagmasdan ang larawan tungkol sa ${title}.`;
+
+    const activity1Content =
+      formativeLines.slice(0, 4).join("\n") ||
+      allSteps.slice(-2).join("\n") ||
+      `Gawain sa klase tungkol sa ${wika || title}.`;
+
+    const summativeTitleLine = plan.assessment?.summativeInstruction
+      ? cleanLine(plan.assessment.summativeInstruction.split("\n")[0], 85)
+      : "Ikalawang Gawain: Subukan Natin!";
+
+    const activity2Content =
+      summativeLines.slice(0, 5).join("\n") ||
+      `Sagutan ang pagsasanay tungkol sa ${wika || title}.`;
+
+    const wrapUpContent =
+      [
+        ...summaryLines.slice(0, 3),
+        plan.assignment ? `Takdang-Aralin: ${cleanLine(plan.assignment, 125)}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n") || `Balik-aralan ang ${title} sa bahay.`;
+
+    if (ctx.hasStory) {
+      const storySteps = allSteps.filter((s) =>
+        /\b(kuwento|kwento|tauhan|pahina|babasahin|binasa|lider|siso)\b/i.test(s)
+      );
+      const conceptSteps = allSteps.filter(
+        (s) => !storySteps.includes(s)
+      );
+
+      const storyPart1Lines = [
+        ...(storySteps.length > 0 ? storySteps.slice(0, 2) : allSteps.slice(0, 2)),
+        ...(plan.illustrationPanels || [])
+          .slice(0, 2)
+          .map((p) => cleanLine(p, 125)),
+      ]
+        .filter(Boolean)
+        .slice(0, 4);
+
+      const storyPart2Lines = [
+        ...storySteps.slice(2, 4),
+        ...(guideQs.slice(0, 2)),
+        plan.learningCompetencies
+          ? cleanLine(plan.learningCompetencies, 135)
+          : "",
+      ]
+        .filter(Boolean)
+        .slice(0, 4);
+
+      const contextLines = [
+        ...(conceptSteps.length > 0 ? conceptSteps : allSteps.slice(1)),
+        ...summaryLines.slice(0, 2),
+      ]
+        .filter(Boolean)
+        .slice(0, 4);
+
+      pages = [
+        {
+          page: 1,
+          theme: "Pabalat ng Aralin",
+          title,
+          content: coverContent,
+        },
+        {
+          page: 2,
+          theme: "Mga Layunin",
+          title: "Mga Layunin sa Pagkatuto",
+          content: objectivesContent,
+        },
+        {
+          page: 3,
+          theme: "Pagganyak",
+          title: "Simulan at Pag-isipan Natin!",
+          content: warmUpContent,
+        },
+        {
+          page: 4,
+          theme: "Unang Bahagi ng Kuwento",
+          title: `Kuwento: ${title}`,
+          content:
+            storyPart1Lines.join("\n") ||
+            `Basahin at unawain ang simula at mga tauhan sa kuwentong "${title}".`,
+        },
+        {
+          page: 5,
+          theme: "Ikalawang Bahagi ng Kuwento",
+          title: "Mahahalagang Pangyayari sa Kuwento",
+          content:
+            storyPart2Lines.join("\n") ||
+            `Talakayin ang mahahalagang pangyayari at aral mula sa kuwentong "${title}".`,
+        },
+        {
+          page: 6,
+          theme: "Pagtalakay ng Aralin",
+          title: wika ? cleanLine(wika, 85) : "Mahahalagang Konsepto ng Aralin",
+          content:
+            contextLines.join("\n") ||
+            `Pag-aralan ang wastong paggamit ng mga konsepto sa ${title}.`,
+        },
+        {
+          page: 7,
+          theme: "Gabay na Tanong",
+          title: "Pag-usapan at Sagutin Natin!",
+          content:
+            [...guideQs, ...deepeningQs].slice(0, 5).join("\n") ||
+            `Ano ang mahalagang natutuhan natin mula sa "${title}"?`,
+        },
+        {
+          page: 8,
+          theme: "Gawain 1: Pinatnubayang Pagsasanay",
+          title: "Unang Gawain sa Klase",
+          content: activity1Content,
+        },
+        {
+          page: 9,
+          theme: "Gawain 2: Pagsasanay",
+          title: summativeTitleLine,
+          content: activity2Content,
+        },
+        {
+          page: 10,
+          theme: "Paglalahat at Takdang-Aralin",
+          title: "Tandaan at Gawin sa Bahay",
+          content: wrapUpContent,
+        },
+      ];
+    } else {
+      const half = Math.max(1, Math.ceil(allSteps.length / 2));
+      const concept1 = allSteps.slice(0, half);
+      const concept2 = [
+        ...allSteps.slice(half),
+        ...summaryLines.slice(0, 2),
+      ].slice(0, 4);
+      const deepeningContent = [
+        ...deepeningQs,
+        ...summaryLines.slice(0, 3),
+      ]
+        .filter(Boolean)
+        .slice(0, 4);
+
+      pages = [
+        {
+          page: 1,
+          theme: "Pabalat ng Aralin",
+          title,
+          content: coverContent,
+        },
+        {
+          page: 2,
+          theme: "Mga Layunin",
+          title: "Mga Layunin sa Pagkatuto",
+          content: objectivesContent,
+        },
+        {
+          page: 3,
+          theme: "Pagganyak",
+          title: "Simulan at Pag-isipan Natin!",
+          content: warmUpContent,
+        },
+        {
+          page: 4,
+          theme: "Konsepto ng Aralin 1",
+          title: `Pagkilala sa Paksa: ${title}`,
+          content:
+            concept1.join("\n") ||
+            `Talakayin ang unang bahagi ng aralin tungkol sa ${title}.`,
+        },
+        {
+          page: 5,
+          theme: "Konsepto ng Aralin 2",
+          title: wika ? cleanLine(wika, 85) : "Paliwanag at Mga Halimbawa",
+          content:
+            concept2.join("\n") ||
+            `Pag-aralan ang mga halimbawa para sa ${title}.`,
+        },
+        {
+          page: 6,
+          theme: "Pagpapalalim at Halimbawa",
+          title: "Paggamit sa Pang-araw-araw na Buhay",
+          content:
+            deepeningContent.join("\n") ||
+            `Magbigay ng sariling pangungusap o halimbawa tungkol sa ${title}.`,
+        },
+        {
+          page: 7,
+          theme: "Gabay na Tanong",
+          title: "Pag-usapan at Sagutin Natin!",
+          content:
+            guideQs.slice(0, 5).join("\n") ||
+            `Paano natin magagamit nang wasto ang natutuhan sa ${title}?`,
+        },
+        {
+          page: 8,
+          theme: "Gawain 1: Pinatnubayang Pagsasanay",
+          title: "Unang Gawain sa Klase",
+          content: activity1Content,
+        },
+        {
+          page: 9,
+          theme: "Gawain 2: Pagsasanay",
+          title: summativeTitleLine,
+          content: activity2Content,
+        },
+        {
+          page: 10,
+          theme: "Paglalahat at Takdang-Aralin",
+          title: "Tandaan at Gawin sa Bahay",
+          content: wrapUpContent,
+        },
+      ];
+    }
   } else {
     const title =
       plan.subjectMatter?.lesson ||
       plan.adidse?.lessonTitle ||
       `${plan.subject} Lesson`;
-    const teacher =
-      plan.signatories?.preparedBy ||
-      profile?.teacherName ||
-      "Ms. Kathrynn Ross L. Acola";
     const grade = plan.gradeLevel || "Kinder 2";
+    const strategies = plan.procedures?.learningStrategies || [];
 
-    const discussionLines: string[] = [];
-    const questionLines: string[] = [];
-    for (const s of plan.procedures?.learningStrategies || []) {
-      if (s.title && s.instructions) {
-        discussionLines.push(cleanLine(`${s.title}: ${s.instructions}`, 135));
-      } else if (s.instructions) {
-        discussionLines.push(cleanLine(s.instructions, 135));
+    const rawMotivationLines = (plan.procedures?.motivation || "")
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    const warmUpLines: string[] = [];
+    const motivationQuestions: string[] = [];
+    let inGuideSection = false;
+    for (const line of rawMotivationLines) {
+      if (/^guide questions?\s*:?/i.test(line)) {
+        inGuideSection = true;
+        continue;
       }
+      if (inGuideSection || /\?$/.test(line)) {
+        motivationQuestions.push(cleanLine(line, 130));
+      } else {
+        warmUpLines.push(cleanLine(line, 125));
+      }
+    }
+
+    const questionLines: string[] = [];
+    for (const s of strategies) {
       for (const q of s.questions || []) {
         if (q.trim()) questionLines.push(cleanLine(q, 130));
       }
     }
+    for (const mq of motivationQuestions) {
+      if (!questionLines.includes(mq)) questionLines.push(mq);
+    }
+    for (const med of plan.adidse?.meditatio || []) {
+      const cm = cleanLine(med, 130);
+      if (cm && !questionLines.includes(cm)) questionLines.push(cm);
+    }
 
-    const integrations = plan.integrations
-      ? [
-          {
-            label: "Laudato Si",
-            text: cleanLine(plan.integrations.laudatoSi, 115),
-            bgColor: "#93C37D",
-          },
-          {
-            label: "Justice and Peace Education",
-            text: cleanLine(plan.integrations.justiceAndPeace, 115),
-            bgColor: "#A34500",
-          },
-          {
-            label: "Gender and Development",
-            text: cleanLine(plan.integrations.genderAndDevelopment, 115),
-            bgColor: "#B4A6D5",
-          },
-          {
-            label: "LCCP- Care",
-            text: cleanLine(plan.integrations.lccpCare, 115),
-            bgColor: "#FF9900",
-          },
-        ]
-      : undefined;
+    const strategyBlocks = strategies.map((s) => ({
+      title: s.title ? cleanLine(s.title, 75) : "",
+      line:
+        s.title && s.instructions
+          ? cleanLine(`${s.title}: ${s.instructions}`, 135)
+          : cleanLine(s.instructions || s.title || "", 135),
+      instructions: cleanLine(s.instructions || "", 135),
+    }));
 
-    pages = [
-      {
-        page: 1,
-        theme: "Lesson Cover",
-        title,
-        content: [
-          `Subject: ${plan.subject} • ${grade}`,
-          `School: ${schoolName}`,
-          `Teacher: ${teacher}`,
-          [plan.dateCoverage, plan.term].filter(Boolean).join(" • ") ||
-            "S.Y. 2026-2027",
-        ].join("\n"),
-      },
-      {
-        page: 2,
-        theme: "Learning Objectives",
-        title: "What We Will Learn Today",
-        content:
-          (plan.objectives || [])
-            .filter(Boolean)
-            .slice(0, 5)
-            .map((o) => cleanLine(o, 130))
-            .join("\n") || `Explore and understand ${title}.`,
-      },
-      {
-        page: 3,
-        theme: "Warm-Up & Discovery",
-        title: "Look and Wonder!",
-        content:
-          (plan.procedures?.motivation || "")
-            .split("\n")
-            .map((l) => cleanLine(l, 125))
-            .filter(Boolean)
-            .slice(0, 4)
-            .join("\n") || `Observe our picture about ${title}.`,
-      },
-      {
-        page: 4,
-        theme: "Lesson Discussion",
-        title,
-        content:
-          discussionLines.slice(0, 5).join("\n") ||
-          `Discover the key concepts of ${title}.`,
-      },
-      {
-        page: 5,
-        theme: "Guide Questions",
-        title: "Let's Talk Together!",
-        content:
-          questionLines.slice(0, 5).join("\n") ||
-          `What did you notice about ${title}?\nHow can we practice this every day?`,
-      },
-      {
-        page: 6,
-        theme: "Values & Integration",
-        title: "Living Our Values",
-        content: [
-          plan.valuesStatement ? cleanLine(plan.valuesStatement, 135) : "",
-          ...(integrations || []).map((i) => `${i.label}: ${i.text}`),
-        ]
-          .filter(Boolean)
-          .join("\n"),
-        integrations,
-      },
-      {
-        page: 7,
-        theme: "Classroom Activity",
-        title: "Let's Practice!",
-        content:
-          (plan.assessment || [])
-            .filter(Boolean)
-            .slice(0, 5)
-            .map((item) => cleanLine(stripAnswerHints(item), 130))
-            .join("\n") || `Complete our classroom activity on ${title}.`,
-      },
-      {
-        page: 8,
-        theme: "Wrap-Up & Homework",
-        title: "Remember & Practice at Home",
-        content:
-          [
-            plan.closure ? cleanLine(plan.closure, 135) : "",
-            plan.assignment ? cleanLine(plan.assignment, 135) : "",
-          ]
-            .filter(Boolean)
-            .join("\n") || `Review ${title} at home with your family.`,
-      },
-    ];
+    const assessmentItems = (
+      plan.assessment?.length ? plan.assessment : plan.adidse?.evaluation || []
+    )
+      .map((item) => cleanLine(stripAnswerHints(item), 130))
+      .filter(Boolean);
+
+    const coverContent = `Subject: ${plan.subject} • ${grade}`;
+
+    const objectivesContent =
+      (plan.objectives || [])
+        .filter(Boolean)
+        .slice(0, 4)
+        .map((o) => cleanLine(o, 130))
+        .join("\n") || `Explore and understand ${title}.`;
+
+    const warmUpContent =
+      (warmUpLines.length > 0 ? warmUpLines : rawMotivationLines.map((l) => cleanLine(l, 125)))
+        .slice(0, 4)
+        .join("\n") || `Observe and explore ${title}.`;
+
+    const guidedActivityLines = [
+      ...strategyBlocks
+        .map((b) => stripAnswerHints(b.instructions || b.line))
+        .filter(Boolean)
+        .slice(0, 2),
+      ...(assessmentItems.length > 2 ? [assessmentItems[0]] : []),
+    ]
+      .filter(Boolean)
+      .slice(0, 4);
+
+    const wrapUpContent =
+      [
+        plan.closure ? cleanLine(plan.closure, 135) : "",
+        ...(plan.adidse?.synthesis || []).slice(0, 2).map((s) => cleanLine(s, 130)),
+        plan.assignment ? `Take-Home Task: ${cleanLine(plan.assignment, 125)}` : "",
+      ]
+        .filter(Boolean)
+        .slice(0, 4)
+        .join("\n") || `Review ${title} at home with your family.`;
+
+    if (ctx.hasStory) {
+      const storyPart1 = [
+        plan.adidse?.lectio ? cleanLine(plan.adidse.lectio, 135) : "",
+        strategyBlocks[0]?.instructions || "",
+        ...(plan.illustrationPanels || [])
+          .slice(0, 2)
+          .map((p) => cleanLine(p, 125)),
+      ]
+        .filter(Boolean)
+        .slice(0, 4);
+
+      const storyPart2 = [
+        plan.adidse?.oratio ? cleanLine(plan.adidse.oratio, 135) : "",
+        strategyBlocks[1]?.instructions || "",
+        plan.adidse?.inputDeepening
+          ? cleanLine(plan.adidse.inputDeepening, 135)
+          : "",
+      ]
+        .filter(Boolean)
+        .slice(0, 4);
+
+      const lessonContextLines = [
+        plan.adidse?.furtherDiscussion
+          ? cleanLine(plan.adidse.furtherDiscussion, 135)
+          : "",
+        plan.learningCompetencies
+          ? cleanLine(plan.learningCompetencies, 135)
+          : "",
+        ...strategyBlocks.map((b) => b.line),
+      ]
+        .filter(Boolean)
+        .slice(0, 4);
+
+      pages = [
+        {
+          page: 1,
+          theme: "Lesson Cover",
+          title,
+          content: coverContent,
+        },
+        {
+          page: 2,
+          theme: "Learning Objectives",
+          title: "What We Will Learn Today",
+          content: objectivesContent,
+        },
+        {
+          page: 3,
+          theme: "Warm-Up",
+          title: "Look and Wonder!",
+          content: warmUpContent,
+        },
+        {
+          page: 4,
+          theme: "Story Part 1",
+          title: `Story Time: ${title}`,
+          content:
+            storyPart1.join("\n") ||
+            `Introduce the characters and beginning of the story in ${title}.`,
+        },
+        {
+          page: 5,
+          theme: "Story Part 2",
+          title: "Key Events & Meaning of the Story",
+          content:
+            storyPart2.join("\n") ||
+            `Discuss what happened in the story and the lesson we learn from ${title}.`,
+        },
+        {
+          page: 6,
+          theme: "Lesson Context",
+          title: "Understanding the Lesson",
+          content:
+            lessonContextLines.join("\n") ||
+            `Connect the story to our key classroom concepts in ${title}.`,
+        },
+        {
+          page: 7,
+          theme: "Guide Questions",
+          title: "Let's Talk Together!",
+          content:
+            questionLines.slice(0, 5).join("\n") ||
+            `Who are the characters in ${title}, and how can we apply what we learned?`,
+        },
+        {
+          page: 8,
+          theme: "Classroom Activity 1",
+          title: "Guided Class Activity",
+          content:
+            guidedActivityLines.join("\n") ||
+            `Participate in our guided group activity about ${title}.`,
+        },
+        {
+          page: 9,
+          theme: "Classroom Activity 2",
+          title: "Practice & Seatwork",
+          content:
+            assessmentItems.slice(0, 5).join("\n") ||
+            `Complete the practice activity on ${title}.`,
+        },
+        {
+          page: 10,
+          theme: "Wrap-Up & Assignment",
+          title: "Remember & Practice at Home",
+          content: wrapUpContent,
+        },
+      ];
+    } else {
+      const concept1Lines = [
+        strategyBlocks[0]?.instructions || strategyBlocks[0]?.line || "",
+        plan.learningCompetencies
+          ? cleanLine(plan.learningCompetencies, 135)
+          : "",
+      ]
+        .filter(Boolean)
+        .slice(0, 4);
+
+      const concept2Lines = [
+        strategyBlocks[1]?.instructions || strategyBlocks[1]?.line || "",
+        ...(plan.objectives || []).slice(0, 2).map((o) => cleanLine(o, 130)),
+      ]
+        .filter(Boolean)
+        .slice(0, 4);
+
+      const deepeningLines = [
+        strategyBlocks[2]?.instructions || strategyBlocks[2]?.line || "",
+        plan.closure ? cleanLine(plan.closure, 135) : "",
+      ]
+        .filter(Boolean)
+        .slice(0, 4);
+
+      pages = [
+        {
+          page: 1,
+          theme: "Lesson Cover",
+          title,
+          content: coverContent,
+        },
+        {
+          page: 2,
+          theme: "Learning Objectives",
+          title: "What We Will Learn Today",
+          content: objectivesContent,
+        },
+        {
+          page: 3,
+          theme: "Warm-Up",
+          title: "Look and Wonder!",
+          content: warmUpContent,
+        },
+        {
+          page: 4,
+          theme: "Lesson Context: Concept 1",
+          title: strategyBlocks[0]?.title || `Exploring ${title}`,
+          content:
+            concept1Lines.join("\n") ||
+            `Explore the main concept and examples of ${title}.`,
+        },
+        {
+          page: 5,
+          theme: "Lesson Context: Concept 2",
+          title: strategyBlocks[1]?.title || "Demonstration & Key Ideas",
+          content:
+            concept2Lines.join("\n") ||
+            `Practice identifying and demonstrating key ideas in ${title}.`,
+        },
+        {
+          page: 6,
+          theme: "Deepening & Examples",
+          title: strategyBlocks[2]?.title || "Real-Life Application",
+          content:
+            deepeningLines.join("\n") ||
+            `Apply what we learned about ${title} to everyday classroom situations.`,
+        },
+        {
+          page: 7,
+          theme: "Guide Questions",
+          title: "Let's Think & Share!",
+          content:
+            questionLines.slice(0, 5).join("\n") ||
+            `What did we observe about ${title}?\nHow do we practice this every day?`,
+        },
+        {
+          page: 8,
+          theme: "Classroom Activity 1",
+          title: "Guided Class Activity",
+          content:
+            guidedActivityLines.join("\n") ||
+            `Join our hands-on class activity for ${title}.`,
+        },
+        {
+          page: 9,
+          theme: "Classroom Activity 2",
+          title: "Individual Practice",
+          content:
+            assessmentItems.slice(0, 5).join("\n") ||
+            `Complete our classroom worksheet on ${title}.`,
+        },
+        {
+          page: 10,
+          theme: "Wrap-Up & Assignment",
+          title: "Wrap-Up & Take-Home Task",
+          content: wrapUpContent,
+        },
+      ];
+    }
   }
 
   if (targetPageCount && targetPageCount > 0 && targetPageCount < pages.length) {
@@ -834,19 +1111,26 @@ export async function refineOutlineWithAI(
 ): Promise<SlideBotOutlinePage[]> {
   const apiKey = resolveApiKey(customApiKey);
   const isFilipino = plan.templateType === "matatag";
+  const ctx = extractBlinkshotLessonContext(plan);
   const langRule = isFilipino
     ? "Write all slide themes, titles, and content in clear, age-appropriate Filipino for Kinder 2 / Grade 1."
     : "Write all slide themes, titles, and content in clear, age-appropriate English for Kinder 2 / Grade 1.";
 
   const countInstruction = pageCount
     ? `Target slide count: strictly ${pageCount} pages.`
-    : `Keep around ${currentOutline.length} pages unless the user feedback asks for more or fewer pages.`;
+    : `Maintain the 10-slide classroom standard (${currentOutline.length} pages) unless the teacher explicitly asks for a different slide count.`;
+
+  const storyRule = ctx.hasStory
+    ? "Because a story exists in this lesson plan, ensure the story scenes and events remain included in the slides."
+    : "Focus strictly on the lesson context, concepts, guide questions, and classroom activities.";
 
   const prompt = `You are SlideBot AI, an expert Kinder 2 & Grade 1 classroom presentation architect.
 Update the presentation outline below based on the teacher's feedback.
 STRICT RULES:
 - ${langRule}
 - ${countInstruction}
+- ${storyRule}
+- Focus strictly on the context and activities within the lesson; do NOT add unnecessary school boilerplate or off-topic filler.
 - ZERO emojis anywhere.
 - NEVER reveal answers on quiz/activity slides.
 - Keep bullet lines concise (max 4-5 lines per slide, separated by \\n).
@@ -875,7 +1159,7 @@ ${feedback}`;
 
   return parsed.pages.map((p, idx) => {
     const prev = currentOutline[idx];
-    const isQuiz = /quiz|activity|practice|pagsasanay|pagtataya/i.test(
+    const isQuiz = /quiz|activity|practice|gawain|pagsasanay|pagtataya/i.test(
       `${p.theme} ${p.title}`
     );
     const cleanedContent = String(p.content || "")
@@ -903,10 +1187,14 @@ function inferLayoutKind(
     return "integration-matrix";
   }
   const combined = `${page.theme} ${page.title}`.toLowerCase();
-  if (/motivation|pagganyak|warm-up|wonder|picture|larawan/.test(combined)) {
+  if (
+    /motivation|pagganyak|warm-up|wonder|picture|larawan|unang bahagi ng kuwento|story part 1|story time/.test(
+      combined
+    )
+  ) {
     return "split-visual";
   }
-  if (/quiz|activity|practice|pagsasanay|subukan/.test(combined)) {
+  if (/quiz|activity|practice|gawain|pagsasanay|subukan|seatwork/.test(combined)) {
     return "quiz-cards";
   }
   if (index === total - 1 || /homework|assignment|takdang|wrap-up|tandaan/.test(combined)) {

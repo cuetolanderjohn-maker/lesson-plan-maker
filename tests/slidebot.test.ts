@@ -13,6 +13,7 @@ import {
 import {
   sampleMatatagPlan,
   sampleK2SciencePlan,
+  sampleK2RvePlan,
   defaultTeacherProfile,
 } from "../lib/sampleData";
 
@@ -38,24 +39,44 @@ const sampleSettings: SlideBotSettings = {
   templateAnalysis: null,
 };
 
-test("SlideBot AI builds language-aligned outlines and strips quiz answer hints", () => {
+test("SlideBot AI builds 10-slide classroom standard outlines with Story slides when a story exists", () => {
+  // 1. Filipino lesson WITH story ("Iyan ang lider") -> 10 slides including Story Part 1 & Part 2
   const filipinoOutline = buildInitialLessonOutline(
     sampleMatatagPlan,
     defaultTeacherProfile
   );
-  assert.strictEqual(filipinoOutline.length, 8);
+  assert.strictEqual(filipinoOutline.length, 10);
   assert.strictEqual(filipinoOutline[1].theme, "Mga Layunin");
+  assert.strictEqual(filipinoOutline[3].theme, "Unang Bahagi ng Kuwento");
+  assert.strictEqual(filipinoOutline[4].theme, "Ikalawang Bahagi ng Kuwento");
+  assert.ok(filipinoOutline[7].theme.includes("Gawain 1"));
+  assert.ok(filipinoOutline[8].theme.includes("Gawain 2"));
   assert.strictEqual(getDefaultPresetForPlan(sampleMatatagPlan), "storybook");
 
+  // 2. Science lesson WITHOUT story ("Care for the Sense Organs") -> 10 slides focused on Concepts & Activities
   const scienceOutline = buildInitialLessonOutline(
     sampleK2SciencePlan,
     defaultTeacherProfile
   );
-  assert.strictEqual(scienceOutline.length, 8);
+  assert.strictEqual(scienceOutline.length, 10);
   assert.strictEqual(scienceOutline[1].theme, "Learning Objectives");
+  assert.strictEqual(scienceOutline[3].theme, "Lesson Context: Concept 1");
+  assert.strictEqual(scienceOutline[4].theme, "Lesson Context: Concept 2");
+  assert.strictEqual(scienceOutline[5].theme, "Deepening & Examples");
+  assert.strictEqual(scienceOutline[7].theme, "Classroom Activity 1");
+  assert.strictEqual(scienceOutline[8].theme, "Classroom Activity 2");
   assert.strictEqual(getDefaultPresetForPlan(sampleK2SciencePlan), "science");
-  assert.strictEqual(scienceOutline[5].integrations?.length, 4);
 
+  // 3. English RVE lesson WITH story ("God Gives Us Jesus") -> 10 slides including Story Part 1 & Part 2
+  const rveOutline = buildInitialLessonOutline(
+    sampleK2RvePlan,
+    defaultTeacherProfile
+  );
+  assert.strictEqual(rveOutline.length, 10);
+  assert.strictEqual(rveOutline[3].theme, "Story Part 1");
+  assert.strictEqual(rveOutline[4].theme, "Story Part 2");
+
+  // 4. Quiz answer stripping
   assert.strictEqual(
     stripAnswerHints("Which organ helps us see? (Answer: Eyes)"),
     "Which organ helps us see?"
@@ -66,7 +87,23 @@ test("SlideBot AI builds language-aligned outlines and strips quiz answer hints"
   );
 });
 
-test("SlideBot AI generates design plan, slide renders, and valid editable PPTX", async () => {
+test("SlideBot AI maps Story Part 1 & Warm-Up to split-visual and generates valid 10-slide PPTX", async () => {
+  const filOutline = buildInitialLessonOutline(
+    sampleMatatagPlan,
+    defaultTeacherProfile
+  );
+  const filDesign = await generateStyleDesignPlan(
+    filOutline,
+    sampleSettings,
+    sampleMatatagPlan
+  );
+  assert.strictEqual(filDesign.length, 10);
+  assert.strictEqual(filDesign[0].layoutKind, "cover");
+  assert.strictEqual(filDesign[2].layoutKind, "split-visual"); // Warm-Up / Pagganyak
+  assert.strictEqual(filDesign[3].layoutKind, "split-visual"); // Story Part 1 / Unang Bahagi ng Kuwento
+  assert.strictEqual(filDesign[7].layoutKind, "quiz-cards");
+  assert.strictEqual(filDesign[8].layoutKind, "quiz-cards");
+
   const outline = buildInitialLessonOutline(
     sampleK2SciencePlan,
     defaultTeacherProfile
@@ -76,9 +113,7 @@ test("SlideBot AI generates design plan, slide renders, and valid editable PPTX"
     sampleSettings,
     sampleK2SciencePlan
   );
-  assert.strictEqual(designPlan.length, 8);
-  assert.strictEqual(designPlan[0].layoutKind, "cover");
-  assert.strictEqual(designPlan[5].layoutKind, "integration-matrix");
+  assert.strictEqual(designPlan.length, 10);
 
   const renderedSlide = await generateSlideBotSlideImage(
     designPlan[0],

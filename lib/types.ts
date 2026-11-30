@@ -34,6 +34,7 @@ export interface TeacherProfile {
   customBaseUrl?: string;
   customApiKey?: string;
   customModel?: string;
+  togetherApiKey?: string;
 }
 
 /**
@@ -91,6 +92,8 @@ export interface MatatagLessonPlan {
   illustrationCaption?: string;
   illustrationPanels?: string[];
   illustrationStyle?: IllustrationStyle;
+  blinkshotPrompt?: string;
+  blinkshotStyle?: string;
 }
 
 export interface RveAdidseContent {
@@ -175,6 +178,8 @@ export interface LccpLearningPlan {
   illustrationCaption?: string;
   illustrationPanels?: string[];
   illustrationStyle?: IllustrationStyle;
+  blinkshotPrompt?: string;
+  blinkshotStyle?: string;
 }
 
 export type LessonPlan = MatatagLessonPlan | LccpLearningPlan;

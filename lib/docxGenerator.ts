@@ -27,7 +27,10 @@ import {
   getLccpCrestBuffer,
   getLccpPaascuBuffer,
 } from "./schoolLogos";
-import { generateFallbackPngDataUri } from "./lessonIllustrationGenerator";
+import {
+  generateFallbackPngDataUri,
+  extractBlinkshotLessonContext,
+} from "./lessonIllustrationGenerator";
 
 const NO_BORDER = {
   style: BorderStyle.NONE,
@@ -45,7 +48,8 @@ const BORDERLESS_CELL = {
 function buildEmbeddedIllustrationParagraphs(
   dataUri: string | undefined,
   width = 330,
-  height = 208
+  height = 208,
+  caption?: string
 ): Paragraph[] {
   const effectiveUri = dataUri || generateFallbackPngDataUri(77);
   const bytes = dataUriToUint8Array(effectiveUri);
@@ -56,10 +60,10 @@ function buildEmbeddedIllustrationParagraphs(
     effectiveUri.startsWith("data:image/jpg") ||
     (bytes[0] === 0xff && bytes[1] === 0xd8);
 
-  return [
+  const paragraphs: Paragraph[] = [
     new Paragraph({
       alignment: AlignmentType.CENTER,
-      spacing: { before: 80, after: 80 },
+      spacing: { before: 80, after: caption ? 20 : 80 },
       children: [
         new ImageRun({
           data: bytes,
@@ -72,6 +76,19 @@ function buildEmbeddedIllustrationParagraphs(
       ],
     }),
   ];
+
+  if (caption && dataUri) {
+    paragraphs.push(
+      p(caption, {
+        italics: true,
+        size: 18,
+        align: AlignmentType.CENTER,
+        spacingAfter: 60,
+      })
+    );
+  }
+
+  return paragraphs;
 }
 
 
@@ -573,7 +590,9 @@ export async function generateMatatagDocx(
             ...buildEmbeddedIllustrationParagraphs(
               plan.generatedIllustrationUrl,
               340,
-              214
+              214,
+              plan.illustrationCaption ||
+                extractBlinkshotLessonContext(plan).caption
             ),
             p("c. Pagtalakay ng Aralin: (Day 1-4/30 mins)", {
               bold: true,
@@ -584,6 +603,15 @@ export async function generateMatatagDocx(
             ...plan.procedures.discussion.steps.map((s) =>
               p(s, { bullet: true, size: 20, indentLeft: 360 })
             ),
+            ...(plan.generatedIllustrationUrl &&
+            extractBlinkshotLessonContext(plan).hasStory
+              ? buildEmbeddedIllustrationParagraphs(
+                  plan.generatedIllustrationUrl,
+                  320,
+                  200,
+                  extractBlinkshotLessonContext(plan).caption
+                )
+              : []),
             p("Gabay na tanong:", {
               bold: true,
               size: 20,
@@ -1680,7 +1708,9 @@ export async function generateLccpDocx(
             ...buildEmbeddedIllustrationParagraphs(
               plan.generatedIllustrationUrl,
               340,
-              214
+              214,
+              plan.illustrationCaption ||
+                extractBlinkshotLessonContext(plan).caption
             ),
             p("c. Learning Strategies", {
               bold: true,
@@ -1709,6 +1739,15 @@ export async function generateLccpDocx(
                   ]
                 : []),
             ]),
+            ...(plan.generatedIllustrationUrl &&
+            extractBlinkshotLessonContext(plan).hasStory
+              ? buildEmbeddedIllustrationParagraphs(
+                  plan.generatedIllustrationUrl,
+                  320,
+                  200,
+                  extractBlinkshotLessonContext(plan).caption
+                )
+              : []),
           ],
         }),
       ],

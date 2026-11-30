@@ -27,7 +27,11 @@ import {
 } from "@/lib/sampleData";
 import { generatePlanFromExtractedText } from "@/lib/freeLessonPlanner";
 import { generateLessonPlanUniversal } from "@/lib/universalAiScanner";
-import { generateUniqueLessonIllustration } from "@/lib/lessonIllustrationGenerator";
+import {
+  generateUniqueLessonIllustration,
+  buildBlinkshotPromptFromPlan,
+  extractBlinkshotLessonContext,
+} from "@/lib/lessonIllustrationGenerator";
 import { reportTelemetry } from "@/lib/clientTelemetry";
 import { analyzeTextbookText, LearnedTextbookContent } from "@/lib/nlpAnalyzer";
 import { preprocessTextbookImage } from "@/lib/imagePreprocessor";
@@ -388,17 +392,23 @@ export default function HomePage() {
         profile
       );
 
-      setProgressStatus("Generating brand-new Gemini AI illustration (unique design & style)...");
+      const blinkCtx = extractBlinkshotLessonContext(plan);
+      const blinkPrompt = buildBlinkshotPromptFromPlan(plan);
+      setProgressStatus("Generating lesson illustration with BlinkShot (Together AI)...");
       try {
         const illustrationUrl = await generateUniqueLessonIllustration(plan, images, {
           forceNewGeneration: true,
+          togetherApiKey: profile.togetherApiKey,
+          customPrompt: blinkPrompt,
         });
         plan = {
           ...plan,
-          generatedIllustrationUrl: illustrationUrl,
+          blinkshotPrompt: blinkPrompt,
+          illustrationCaption: blinkCtx.caption,
+          generatedIllustrationUrl: illustrationUrl || undefined,
         };
       } catch (illErr) {
-        console.warn("Illustration canvas fallback used:", illErr);
+        console.warn("BlinkShot generation warning:", illErr);
       }
 
       setCurrentPlan(plan);
@@ -498,17 +508,23 @@ export default function HomePage() {
       clearTimeout(timer2);
       clearTimeout(timer3);
 
-      setProgressStatus("Generating brand-new Gemini AI illustration (unique design & style)...");
+      const blinkCtx = extractBlinkshotLessonContext(plan);
+      const blinkPrompt = buildBlinkshotPromptFromPlan(plan);
+      setProgressStatus("Generating lesson illustration with BlinkShot (Together AI)...");
       try {
         const illustrationUrl = await generateUniqueLessonIllustration(plan, images, {
           forceNewGeneration: true,
+          togetherApiKey: activeProfile.togetherApiKey,
+          customPrompt: blinkPrompt,
         });
         plan = {
           ...plan,
-          generatedIllustrationUrl: illustrationUrl,
+          blinkshotPrompt: blinkPrompt,
+          illustrationCaption: blinkCtx.caption,
+          generatedIllustrationUrl: illustrationUrl || undefined,
         };
       } catch (illErr) {
-        console.warn("Illustration generation warning:", illErr);
+        console.warn("BlinkShot generation warning:", illErr);
       }
 
       reportTelemetry("info", "Textbook AI analysis succeeded", {
@@ -611,17 +627,27 @@ export default function HomePage() {
     setErrorMessage(null);
     setScanWarning(null);
     setIsGenerating(true);
-    setProgressStatus("Generating brand-new Gemini AI illustration (unique design & style)...");
+    const blinkCtx = extractBlinkshotLessonContext(selectedSample);
+    const blinkPrompt = buildBlinkshotPromptFromPlan(selectedSample);
+    setProgressStatus("Generating lesson illustration with BlinkShot (Together AI)...");
     try {
       const illustrationUrl = await generateUniqueLessonIllustration(selectedSample, images, {
         forceNewGeneration: true,
+        togetherApiKey: profile.togetherApiKey,
+        customPrompt: blinkPrompt,
       });
       setCurrentPlan({
         ...selectedSample,
-        generatedIllustrationUrl: illustrationUrl,
+        blinkshotPrompt: blinkPrompt,
+        illustrationCaption: blinkCtx.caption,
+        generatedIllustrationUrl: illustrationUrl || undefined,
       });
     } catch {
-      setCurrentPlan(selectedSample);
+      setCurrentPlan({
+        ...selectedSample,
+        blinkshotPrompt: blinkPrompt,
+        illustrationCaption: blinkCtx.caption,
+      });
     } finally {
       setIsGenerating(false);
       setProgressStatus("");
@@ -1011,6 +1037,7 @@ export default function HomePage() {
                 profile={profile}
                 onUpdatePlan={handleUpdateCurrentPlan}
                 attachedImages={images}
+                onOpenSettings={() => setIsSettingsOpen(true)}
               />
             ) : (
               <div className="rounded-2xl border-2 border-dashed border-stone-200 p-12 text-center flex flex-col items-center justify-center text-stone-400 space-y-3 min-h-[380px]">

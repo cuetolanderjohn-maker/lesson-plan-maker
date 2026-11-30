@@ -6,7 +6,7 @@ import type {
   LccpLearningPlan,
 } from "./types";
 import { defaultTeacherProfile } from "./sampleData";
-import { generateFallbackPngDataUri, getDefaultIllustrationStyle } from "./lessonIllustrationGenerator";
+import { getDefaultIllustrationStyle } from "./lessonIllustrationGenerator";
 
 
 export function buildMatatagSystemPrompt(
@@ -442,7 +442,7 @@ export function parseLessonPlanResponse(
         checkedBy: p.signatories?.checkedBy || "Bb. Sta. Ana Florence",
         observedBy: p.signatories?.observedBy || "Bb. Sta. Ana Florence",
       },
-      generatedIllustrationUrl: p.generatedIllustrationUrl || generateFallbackPngDataUri(11),
+      generatedIllustrationUrl: p.generatedIllustrationUrl || undefined,
       illustrationCaption:
         p.illustrationCaption ||
         `Larawan para sa Aralin: ${p.subjectMatter?.paksa || "Banghay-Aralin sa Filipino"}`,
@@ -512,7 +512,7 @@ export function parseLessonPlanResponse(
       checkedBy: l.signatories?.checkedBy || "Mrs. Emma P. Dunque Lpt.",
       observedBy: l.signatories?.observedBy || "Mrs. Emma P. Dunque Lpt.",
     },
-    generatedIllustrationUrl: l.generatedIllustrationUrl || generateFallbackPngDataUri(22),
+    generatedIllustrationUrl: l.generatedIllustrationUrl || undefined,
     illustrationCaption:
       l.illustrationCaption ||
       `Lesson Illustration: ${l.subjectMatter?.lesson || l.subject || "Learning Plan"}`,

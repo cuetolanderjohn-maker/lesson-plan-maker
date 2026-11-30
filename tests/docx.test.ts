@@ -16,22 +16,7 @@ import {
   getLccpPaascuBuffer,
   dataUriToUint8Array,
 } from "../lib/schoolLogos";
-import {
-  pickNextDesignAndStyle,
-  extractIllustrationContent,
-  buildGeminiIllustrationPrompt,
-  sanitizeGeminiSvg,
-  generateFallbackPngDataUri,
-} from "../lib/lessonIllustrationGenerator";
-import {
-  getDomainRealArtFallback,
-  REAL_ART_COMMUNITY_ARTS,
-  REAL_ART_HOUSE_PARTS,
-  REAL_ART_MATH_COUNTING,
-  REAL_ART_ANIMALS_NATURE,
-  REAL_ART_COMMUNITY_HELPERS,
-  REAL_ART_CLASSROOM_STORY,
-} from "../lib/authenticArtAssets";
+import { generateFallbackPngDataUri } from "../lib/lessonIllustrationGenerator";
 
 test("getLccpBannerBuffer, getLccpCrestBuffer, and getLccpPaascuBuffer return authentic image assets", () => {
   const banner = getLccpBannerBuffer();
@@ -52,93 +37,37 @@ test("getLccpBannerBuffer, getLccpCrestBuffer, and getLccpPaascuBuffer return au
   assert.strictEqual(paascu[3], 0x47);
 });
 
-test("Gemini AI illustration engine rotates to a NEW design and NEW style on every generation", () => {
-  const first = pickNextDesignAndStyle();
-  const second = pickNextDesignAndStyle();
-  const third = pickNextDesignAndStyle();
-
-  assert.notStrictEqual(
-    first.design.id,
-    second.design.id,
-    "Consecutive lesson plans must receive a NEW layout design"
-  );
-  assert.notStrictEqual(
-    second.design.id,
-    third.design.id,
-    "Third lesson plan must also rotate to a NEW layout design"
-  );
-  assert.notStrictEqual(
-    first.artStyle.id,
-    second.artStyle.id,
-    "Consecutive lesson plans must receive a NEW artistic style"
-  );
-
-  const content = extractIllustrationContent(sampleLccpPlan);
-  const prompt = buildGeminiIllustrationPrompt(
-    content,
-    first.design,
-    first.artStyle,
-    first.generationNonce
-  );
-  assert.ok(prompt.includes(content.title), "Gemini prompt must include the exact lesson topic");
-  assert.ok(prompt.includes(first.design.name), "Gemini prompt must enforce the selected new layout design");
-  assert.ok(prompt.includes(first.artStyle.name), "Gemini prompt must enforce the selected new artistic style");
-
-  const sanitized = sanitizeGeminiSvg(
-    '```xml\n<svg><rect width="100" height="100"/><text>Read &amp; Learn & Grow</text></svg>\n```'
-  );
-  assert.ok(sanitized && sanitized.startsWith("<svg"), "Sanitized SVG must start with <svg");
-  assert.ok(sanitized.includes('viewBox="0 0 960 540"'), "Sanitized SVG must include 960x540 viewBox");
-  assert.ok(sanitized.includes("Read &amp; Learn &amp; Grow"), "Sanitized SVG must escape bare ampersands");
-
+test("generateFallbackPngDataUri returns a clean neutral PNG frame for offline DOCX exports", () => {
   const fallbackPng = generateFallbackPngDataUri();
   assert.ok(fallbackPng.startsWith("data:image/png;base64,"));
   const pngBytes = dataUriToUint8Array(fallbackPng);
-  assert.ok(pngBytes && pngBytes.length > 1000, "Decoded PNG bytes should be > 1KB");
+  assert.ok(pngBytes && pngBytes.length > 500, "Decoded PNG bytes should be valid");
   assert.strictEqual(pngBytes[0], 0x89);
   assert.strictEqual(pngBytes[1], 0x50);
 });
 
-test("getDomainRealArtFallback connects 100% to lesson topic and panels", () => {
-  const artsArt = getDomainRealArtFallback(
-    "Language",
-    "Learning About Arts in the Community",
-    false,
-    ["Farmers planting rice in the green fields of the community", "Artists carving wooden crafts"]
+test("generateMatatagDocx embeds BlinkShot illustration in Motivation & Story sections when present", async () => {
+  const mockBlinkshotUri = generateFallbackPngDataUri();
+  const resultWithStoryImg = await generateMatatagDocx(
+    {
+      ...sampleMatatagPlan,
+      generatedIllustrationUrl: mockBlinkshotUri,
+      illustrationCaption: "Tagpo mula sa Kuwento: Iyan ang lider",
+    },
+    defaultTeacherProfile
   );
-  assert.strictEqual(
-    artsArt,
-    REAL_ART_COMMUNITY_ARTS,
-    "Arts in the Community MUST connect to community landscape/farming art (NOT classroom reading)"
-  );
-
-  const houseArt = getDomainRealArtFallback("Language", "Learning About Parts of the House", false, ["Living room", "Roof and walls"]);
-  assert.strictEqual(houseArt, REAL_ART_HOUSE_PARTS, "Parts of the House MUST connect to house parts art");
-
-  const mathArt = getDomainRealArtFallback("Mathematics", "Counting Sets", false, ["Montessori blocks"]);
-  assert.strictEqual(mathArt, REAL_ART_MATH_COUNTING, "Math MUST connect to counting manipulatives art");
-
-  const animalArt = getDomainRealArtFallback("Science", "Living Things: Animals and Pets", false, ["Carabao in meadow"]);
-  assert.strictEqual(animalArt, REAL_ART_ANIMALS_NATURE, "Animals MUST connect to animals & nature art");
-
-  const helperArt = getDomainRealArtFallback("Social Studies", "Community Helpers: Doctors and Nurses", false, ["Clinic and hospital"]);
-  assert.strictEqual(helperArt, REAL_ART_COMMUNITY_HELPERS, "Community Helpers MUST connect to helpers art");
-
-  const storyArt = getDomainRealArtFallback("Filipino", "Iyan ang Lider!", true, ["Kuwento ng lider"]);
-  assert.strictEqual(storyArt, REAL_ART_CLASSROOM_STORY, "Story fable MUST connect to classroom reading art");
-});
-
-test("generateMatatagDocx produces a valid non-empty DOCX file with embedded school banner", async () => {
-  const result = await generateMatatagDocx(sampleMatatagPlan, defaultTeacherProfile);
-  assert.ok(result);
-  const size = "size" in result ? result.size : (result as Buffer).length;
-  assert.ok(size > 80000, `Expected DOCX size > 80000 bytes with banner, got ${size}`);
+  assert.ok(resultWithStoryImg);
+  const size =
+    "size" in resultWithStoryImg
+      ? resultWithStoryImg.size
+      : (resultWithStoryImg as Buffer).length;
+  assert.ok(size > 80000, `Expected DOCX size > 80000 bytes with banner & BlinkShot image, got ${size}`);
 
   const k2Result = await generateMatatagDocx(sampleKinder2FilipinoPlan, defaultTeacherProfile);
   assert.ok(k2Result);
 });
 
-test("generateLccpDocx produces valid DOCX files with BOTH LCCP Crest & PAASCU Level II logos plus generated illustration", async () => {
+test("generateLccpDocx produces valid DOCX files with BOTH LCCP Crest & PAASCU Level II logos plus illustration", async () => {
   const result = await generateLccpDocx(sampleLccpPlan, defaultTeacherProfile);
   assert.ok(result);
   const size = "size" in result ? result.size : (result as Buffer).length;

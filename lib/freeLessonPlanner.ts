@@ -8,10 +8,7 @@ import type {
 } from "./types";
 import { defaultTeacherProfile } from "./sampleData";
 import { analyzeTextbookText, LearnedTextbookContent } from "./nlpAnalyzer";
-import {
-  inferIllustrationStyle,
-  generateFallbackPngDataUri,
-} from "./lessonIllustrationGenerator";
+import { inferIllustrationStyle } from "./lessonIllustrationGenerator";
 
 /**
  * Generates a complete, institutional-grade LessonPlan from either
@@ -201,7 +198,7 @@ function buildFreeMatatagPlan(
       gradeSection: isGrade1 ? "Grade 1" : "Kinder 2",
       subjectMatter: { paksa: topic },
     }),
-    generatedIllustrationUrl: generateFallbackPngDataUri(topic),
+    generatedIllustrationUrl: undefined,
     signatories: {
       preparedBy,
       checkedBy: coordinator,
@@ -375,7 +372,7 @@ function buildFreeLccpPlan(
       gradeLevel: profile.sectionKinder || "Kinder 2",
       subjectMatter: { lesson: topic },
     }),
-    generatedIllustrationUrl: generateFallbackPngDataUri(topic),
+    generatedIllustrationUrl: undefined,
     signatories: {
       preparedBy: profile.teacherName || "Ms. Kathrynn Ross L. Acola",
       checkedBy: profile.coordinatorKinder || "Mrs. Emma P. Dunque Lpt.",

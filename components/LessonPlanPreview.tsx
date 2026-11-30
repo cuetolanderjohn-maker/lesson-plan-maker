@@ -18,7 +18,14 @@ import {
 import {
   generateUniqueLessonIllustration,
   getDefaultIllustrationStyle,
+  buildBlinkshotPromptFromPlan,
+  extractBlinkshotLessonContext,
 } from "@/lib/lessonIllustrationGenerator";
+import {
+  BLINKSHOT_STYLE_SLUGS,
+  BLINKSHOT_STYLE_LABELS,
+  type BlinkshotStyleSlug,
+} from "@/lib/blinkshotGenerator";
 import {
   FileDown,
   Printer,
@@ -41,6 +48,7 @@ interface LessonPlanPreviewProps {
   profile: TeacherProfile;
   onUpdatePlan: (updated: LessonPlan) => void;
   attachedImages?: ImageInput[];
+  onOpenSettings?: () => void;
 }
 
 function isLegacyOrFallbackIllustration(url?: string): boolean {
@@ -68,12 +76,20 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
   profile,
   onUpdatePlan,
   attachedImages,
+  onOpenSettings,
 }) => {
   const [isEditing, setIsEditing] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const [isPptxModalOpen, setIsPptxModalOpen] = useState(false);
   const [variationSeed, setVariationSeed] = useState(0);
   const [isGeneratingArt, setIsGeneratingArt] = useState(false);
+  const [blinkPrompt, setBlinkPrompt] = useState(() =>
+    buildBlinkshotPromptFromPlan(plan)
+  );
+  const [blinkStyle, setBlinkStyle] = useState<BlinkshotStyleSlug>(
+    (plan.blinkshotStyle as BlinkshotStyleSlug) || "storybook"
+  );
+  const [iterativeMode, setIterativeMode] = useState(false);
   const lastRenderedIdentityRef = useRef<string>("");
 
   const planIdentityKey =
@@ -82,7 +98,15 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
       : `lccp|${plan.subject}|${plan.subjectMatter.lesson}|${plan.rveFormat || "portrait"}|${(plan.illustrationPanels || []).join("|")}`;
 
   useEffect(() => {
+    setBlinkPrompt(buildBlinkshotPromptFromPlan(plan));
+    setBlinkStyle((plan.blinkshotStyle as BlinkshotStyleSlug) || "storybook");
+  }, [planIdentityKey]);
+
+  useEffect(() => {
     let cancelled = false;
+    if (!profile.togetherApiKey?.trim()) {
+      return;
+    }
     const isAlreadyRendered =
       lastRenderedIdentityRef.current === planIdentityKey &&
       plan.generatedIllustrationUrl &&
@@ -96,21 +120,34 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
       setIsGeneratingArt(true);
       try {
         const style = getDefaultIllustrationStyle(plan);
-        const dataUri = await generateUniqueLessonIllustration(plan, attachedImages, {
-          style,
-          variationSeed,
-          forceNewGeneration: true,
-        });
+        const promptToUse = buildBlinkshotPromptFromPlan(plan);
+        const ctx = extractBlinkshotLessonContext(plan);
+        const dataUri = await generateUniqueLessonIllustration(
+          plan,
+          attachedImages,
+          {
+            style,
+            blinkshotStyle: blinkStyle,
+            customPrompt: promptToUse,
+            iterativeMode,
+            variationSeed,
+            forceNewGeneration: true,
+            togetherApiKey: profile.togetherApiKey,
+          }
+        );
         if (!cancelled && dataUri) {
           lastRenderedIdentityRef.current = planIdentityKey;
           onUpdatePlan({
             ...plan,
             generatedIllustrationUrl: dataUri,
+            illustrationCaption: ctx.caption,
+            blinkshotPrompt: promptToUse,
+            blinkshotStyle: blinkStyle,
             illustrationStyle: style,
           });
         }
       } catch (err) {
-        console.warn("Illustration render skipped:", err);
+        console.warn("BlinkShot render skipped:", err);
       } finally {
         if (!cancelled) {
           setIsGeneratingArt(false);
@@ -121,25 +158,49 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [planIdentityKey]);
+  }, [planIdentityKey, profile.togetherApiKey]);
 
-  const handleRegenerateIllustration = async (customStyle?: IllustrationStyle) => {
+  const handleRegenerateIllustration = async (
+    customStyle?: IllustrationStyle,
+    overridePrompt?: string,
+    overrideBlinkStyle?: BlinkshotStyleSlug
+  ) => {
+    if (!profile.togetherApiKey?.trim()) {
+      if (onOpenSettings) onOpenSettings();
+      return;
+    }
     setIsGeneratingArt(true);
     try {
       const nextSeed = variationSeed + 1;
       setVariationSeed(nextSeed);
       const nextStyle = customStyle || getDefaultIllustrationStyle(plan);
-      const dataUri = await generateUniqueLessonIllustration(plan, attachedImages, {
-        style: nextStyle,
-        variationSeed: nextSeed,
-        forceNewGeneration: true,
-      });
-      lastRenderedIdentityRef.current = planIdentityKey;
-      onUpdatePlan({
-        ...plan,
-        generatedIllustrationUrl: dataUri,
-        illustrationStyle: nextStyle,
-      });
+      const activePrompt = (overridePrompt ?? blinkPrompt).trim();
+      const activeBlinkStyle = overrideBlinkStyle ?? blinkStyle;
+      const ctx = extractBlinkshotLessonContext(plan);
+      const dataUri = await generateUniqueLessonIllustration(
+        plan,
+        attachedImages,
+        {
+          style: nextStyle,
+          blinkshotStyle: activeBlinkStyle,
+          customPrompt: activePrompt,
+          iterativeMode,
+          variationSeed: iterativeMode ? 123 : nextSeed,
+          forceNewGeneration: true,
+          togetherApiKey: profile.togetherApiKey,
+        }
+      );
+      if (dataUri) {
+        lastRenderedIdentityRef.current = planIdentityKey;
+        onUpdatePlan({
+          ...plan,
+          generatedIllustrationUrl: dataUri,
+          illustrationCaption: ctx.caption,
+          blinkshotPrompt: activePrompt,
+          blinkshotStyle: activeBlinkStyle,
+          illustrationStyle: nextStyle,
+        });
+      }
     } finally {
       setIsGeneratingArt(false);
     }
@@ -303,6 +364,97 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
         plan={plan}
         profile={profile}
       />
+
+      {/* Live BlinkShot Real-Time Prompt & Style Studio Bar (Nutlope/blinkshot) */}
+      <div className="print:hidden rounded-2xl border border-amber-200/90 bg-amber-50/40 p-3.5 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center space-x-2">
+            <Sparkles className="w-4 h-4 text-amber-600" />
+            <span className="text-xs font-bold text-stone-900">
+              BlinkShot Real-Time Lesson &amp; Story Image Studio
+            </span>
+            <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+              Juggernaut Lightning Flux
+            </span>
+          </div>
+
+          <div className="flex items-center space-x-2">
+            <select
+              value={blinkStyle}
+              onChange={(e) => {
+                const next = e.target.value as BlinkshotStyleSlug;
+                setBlinkStyle(next);
+                if (profile.togetherApiKey?.trim()) {
+                  handleRegenerateIllustration(undefined, blinkPrompt, next);
+                }
+              }}
+              className="text-xs px-2.5 py-1.5 rounded-xl bg-white border border-amber-200 text-stone-800 font-medium"
+            >
+              {BLINKSHOT_STYLE_SLUGS.map((slug) => (
+                <option key={slug} value={slug}>
+                  {BLINKSHOT_STYLE_LABELS[slug]}
+                </option>
+              ))}
+            </select>
+
+            <label className="inline-flex items-center space-x-1.5 text-[11px] font-medium text-stone-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={iterativeMode}
+                onChange={(e) => setIterativeMode(e.target.checked)}
+                className="rounded border-amber-300 text-amber-600"
+              />
+              <span>Consistency Mode</span>
+            </label>
+          </div>
+        </div>
+
+        {!profile.togetherApiKey?.trim() ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-white/90 border border-amber-200 rounded-xl px-3.5 py-2.5 text-xs">
+            <span className="text-stone-700">
+              Add your <strong>Together AI API Key</strong> in Settings to auto-generate real-time BlinkShot illustrations inside every Lesson Plan, Word .docx, and 10-slide PPT.
+            </span>
+            {onOpenSettings && (
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs cursor-pointer shrink-0"
+              >
+                Set Together AI Key
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={blinkPrompt}
+              onChange={(e) => setBlinkPrompt(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleRegenerateIllustration(undefined, blinkPrompt, blinkStyle);
+                }
+              }}
+              placeholder="Describe the lesson or story scene for BlinkShot..."
+              className="flex-1 min-w-[220px] text-xs px-3 py-2 rounded-xl bg-white border border-amber-200 text-stone-800"
+            />
+            <button
+              type="button"
+              onClick={() =>
+                handleRegenerateIllustration(undefined, blinkPrompt, blinkStyle)
+              }
+              disabled={isGeneratingArt}
+              className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${isGeneratingArt ? "animate-spin" : ""}`}
+              />
+              <span>{isGeneratingArt ? "Generating..." : "Generate BlinkShot"}</span>
+            </button>
+          </div>
+        )}
+      </div>
 
       {/* Paper Container */}
       <div className="print-container bg-white rounded-2xl border border-borderMuted shadow-sm p-4 sm:p-8 overflow-x-auto text-black">
@@ -817,6 +969,11 @@ const MatatagTableEditor: React.FC<{
                       <li key={i}>{s}</li>
                     ))}
                   </ul>
+                )}
+                {extractBlinkshotLessonContext(plan).hasStory && (
+                  <div className="pt-1">
+                    <EmbeddedLessonIllustrationBlock plan={plan} storySection />
+                  </div>
                 )}
 
                 <div>
@@ -1595,6 +1752,11 @@ const LccpTableEditor: React.FC<{
                     )}
                   </div>
                 ))}
+                {extractBlinkshotLessonContext(plan).hasStory && (
+                  <div className="pt-1">
+                    <EmbeddedLessonIllustrationBlock plan={plan} storySection />
+                  </div>
+                )}
               </div>
             </td>
           </tr>
@@ -2076,19 +2238,26 @@ const EditableStringList: React.FC<{
 const EmbeddedLessonIllustrationBlock: React.FC<{
   plan: LessonPlan;
   compact?: boolean;
-}> = ({ plan, compact = false }) => {
+  storySection?: boolean;
+}> = ({ plan, compact = false, storySection = false }) => {
   if (!plan.generatedIllustrationUrl) return null;
+  const ctx = extractBlinkshotLessonContext(plan);
+  const caption = storySection
+    ? ctx.caption
+    : plan.illustrationCaption || ctx.caption;
 
   return (
-    <div className="my-2 flex flex-col items-center">
-      {/* High-Taste Educational Illustration (Rendered cleanly for Web, Print & Word .docx Export) */}
+    <div className="my-2 flex flex-col items-center space-y-1">
       <img
         src={plan.generatedIllustrationUrl}
-        alt={plan.illustrationCaption || "Generated Lesson Illustration"}
+        alt={caption}
         className={`${
-          compact ? "max-w-[260px]" : "max-w-[480px] w-full"
+          compact ? "max-w-[260px]" : "max-w-[460px] w-full"
         } h-auto object-contain rounded-xl border border-stone-200 shadow-xs mx-auto`}
       />
+      <span className="text-[11px] italic text-stone-600 text-center">
+        {caption}
+      </span>
     </div>
   );
 };

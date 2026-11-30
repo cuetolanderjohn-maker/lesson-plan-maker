@@ -47,6 +47,11 @@ import {
   downloadSlideBotPdf,
   downloadSlideBotEditablePptx,
 } from "@/lib/slideBotEngine";
+import {
+  generateBlinkshotImage,
+  extractBlinkshotLessonContext,
+  type BlinkshotStyleSlug,
+} from "@/lib/blinkshotGenerator";
 
 interface SlideBotWorkbenchModalProps {
   isOpen: boolean;
@@ -127,6 +132,9 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
   const [regeneratingSlideIdx, setRegeneratingSlideIdx] = useState<
     number | null
   >(null);
+  const [generatingBlinkshotIdx, setGeneratingBlinkshotIdx] = useState<
+    number | null
+  >(null);
 
   const [showAdvancedModal, setShowAdvancedModal] = useState(false);
   const [materialModalPage, setMaterialModalPage] = useState<number | null>(
@@ -165,10 +173,15 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
         plan.templateType === "matatag"
           ? plan.subjectMatter.paksa
           : plan.subjectMatter.lesson;
+      const lessonCtx = extractBlinkshotLessonContext(plan);
       setMessages([
         {
           role: "assistant",
-          text: `SlideBot AI Workbench ready! I extracted an ${initialOutline.length}-slide classroom outline from "${lessonTitle}". Edit any slide on the right, tell me adjustments in chat, or click "Generate Slides Now" to render the full deck.`,
+          text: `SlideBot AI Workbench ready! I prepared a focused ${initialOutline.length}-slide classroom standard deck for "${lessonTitle}"${
+            lessonCtx.hasStory
+              ? " (including dedicated Story slides & BlinkShot visuals)"
+              : " (focused strictly on lesson context & classroom activities)"
+          }. Edit any slide, click "BlinkShot Visual" on any slide, or click "Generate Slides Now" to render the deck.`,
         },
       ]);
     }
@@ -466,6 +479,91 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
       );
       setGeneratedSlides((prev) => prev.map((s, i) => (i === idx ? fresh : s)));
     } finally {
+      setRegeneratingSlideIdx(null);
+    }
+  };
+
+  const handleGenerateSlideBlinkshotVisual = async (idx: number) => {
+    if (generatingBlinkshotIdx !== null || regeneratingSlideIdx !== null) return;
+    const apiKey = profile.togetherApiKey?.trim() || "";
+    if (!apiKey) {
+      pushMsg(
+        "assistant",
+        "To generate a BlinkShot AI visual for a slide, please add your Together AI API Key in Curriculum Settings & Profile first."
+      );
+      return;
+    }
+
+    const outlineSlide = outline[idx];
+    const designSlide = designPlan[idx];
+    const slideTitle =
+      designSlide?.title || outlineSlide?.title || "Classroom Scene";
+    const slideContext = (
+      designSlide?.bullets?.join("; ") ||
+      outlineSlide?.content?.replace(/\n+/g, "; ") ||
+      ""
+    )
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 180);
+    const styleSlug = (plan.blinkshotStyle as BlinkshotStyleSlug) || "storybook";
+    const prompt = `Grade 1 children's educational scene for "${slideTitle}": ${slideContext}. Authentic classroom or story illustration, warm natural lighting, expressive details, no text, no letters`;
+
+    setGeneratingBlinkshotIdx(idx);
+    try {
+      const dataUri = await generateBlinkshotImage({
+        prompt,
+        style: styleSlug,
+        iterativeMode: false,
+        apiKey,
+      });
+      if (!dataUri) {
+        pushMsg(
+          "assistant",
+          `Could not generate BlinkShot image for Slide ${idx + 1}. Please verify your Together AI API Key in Curriculum Settings.`
+        );
+        return;
+      }
+
+      const mat: PageMaterial = {
+        id: `blinkshot_${Date.now()}`,
+        type: "image",
+        filename: `BlinkShot_Slide_${idx + 1}.jpg`,
+        description: `BlinkShot visual for ${slideTitle}`,
+        dataUri,
+      };
+      const nextMats = [
+        ...(pageMaterials[idx] || []).filter(
+          (m) => !m.id.startsWith("blinkshot_")
+        ),
+        mat,
+      ];
+      setPageMaterials((prev) => ({
+        ...prev,
+        [idx]: nextMats,
+      }));
+
+      if (designPlan[idx] && generatedSlides[idx]) {
+        setRegeneratingSlideIdx(idx);
+        const fresh = await generateSlideBotSlideImage(
+          designPlan[idx],
+          designPlan.length,
+          settings,
+          plan.generatedIllustrationUrl,
+          nextMats,
+          profile.geminiApiKey
+        );
+        setGeneratedSlides((prev) =>
+          prev.map((s, i) => (i === idx ? fresh : s))
+        );
+      }
+
+      pushMsg(
+        "assistant",
+        `Generated and embedded a fresh BlinkShot visual on Slide ${idx + 1} ("${slideTitle}").`
+      );
+    } finally {
+      setGeneratingBlinkshotIdx(null);
       setRegeneratingSlideIdx(null);
     }
   };
@@ -829,6 +927,28 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
                           </div>
 
                           <div className="flex items-center space-x-1">
+                            {idx > 0 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleGenerateSlideBlinkshotVisual(idx)
+                                }
+                                disabled={generatingBlinkshotIdx !== null}
+                                className="inline-flex items-center space-x-1 px-2 py-1 rounded-lg text-[11px] font-medium bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 disabled:opacity-50 cursor-pointer"
+                                title="Generate a real-time BlinkShot AI illustration for this slide"
+                              >
+                                {generatingBlinkshotIdx === idx ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <Sparkles className="w-3 h-3" />
+                                )}
+                                <span>
+                                  {generatingBlinkshotIdx === idx
+                                    ? "BlinkShot..."
+                                    : "BlinkShot Visual"}
+                                </span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => setMaterialModalPage(idx)}
@@ -1054,6 +1174,29 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
                           <Wand2 className="w-3.5 h-3.5" />
                           <span>Apply to Slide</span>
                         </button>
+                        {selectedSlideIdx > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleGenerateSlideBlinkshotVisual(
+                                selectedSlideIdx
+                              )
+                            }
+                            disabled={
+                              generatingBlinkshotIdx !== null ||
+                              regeneratingSlideIdx !== null
+                            }
+                            className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 disabled:opacity-50 cursor-pointer"
+                            title="Generate a fresh BlinkShot AI visual for this slide"
+                          >
+                            {generatingBlinkshotIdx === selectedSlideIdx ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Sparkles className="w-3.5 h-3.5" />
+                            )}
+                            <span>BlinkShot Visual</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() =>
