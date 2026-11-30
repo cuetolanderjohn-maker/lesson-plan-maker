@@ -215,7 +215,7 @@ export function buildSlidesFromLessonPlan(
       });
     }
 
-    const activityItems = (plan.assessment?.items || [])
+    const activityItems = (plan.assessment?.summativeItems || [])
       .filter(Boolean)
       .slice(0, 5)
       .map((item) => cleanBullet(stripAnswerHints(item), 130));
@@ -293,8 +293,8 @@ export function buildSlidesFromLessonPlan(
         id: "activity",
         enabled: true,
         badge: "Pagsasanay",
-        title: plan.assessment?.instruction
-          ? cleanBullet(plan.assessment.instruction, 90)
+        title: plan.assessment?.summativeInstruction
+          ? cleanBullet(plan.assessment.summativeInstruction, 90)
           : "Subukan Natin!",
         bullets:
           activityItems.length > 0
