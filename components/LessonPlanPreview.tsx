@@ -34,7 +34,7 @@ import {
   Image as ImageIcon,
   Presentation,
 } from "lucide-react";
-import { PptxPreviewModal } from "./PptxPreviewModal";
+import { SlideBotWorkbenchModal } from "./SlideBotWorkbenchModal";
 
 interface LessonPlanPreviewProps {
   plan: LessonPlan;
@@ -274,11 +274,11 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
           <button
             type="button"
             onClick={() => setIsPptxModalOpen(true)}
-            className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white shadow-xs transition-all cursor-pointer"
-            title="Create an editable 16:9 PowerPoint presentation from this lesson plan"
+            className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-gradient-to-r from-blue-600 to-violet-600 hover:from-blue-700 hover:to-violet-700 text-white shadow-xs transition-all cursor-pointer"
+            title="Open SlideBot AI 2.0 Workbench to generate slides, fine-tune pages, and export PPTX, PDF, or ZIP"
           >
             <Presentation className="w-3.5 h-3.5" />
-            <span>Create PowerPoint (.pptx)</span>
+            <span>SlideBot AI Slides</span>
           </button>
 
           <button
@@ -297,7 +297,7 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
         </div>
       </div>
 
-      <PptxPreviewModal
+      <SlideBotWorkbenchModal
         isOpen={isPptxModalOpen}
         onClose={() => setIsPptxModalOpen(false)}
         plan={plan}
