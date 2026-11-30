@@ -235,7 +235,7 @@ export function buildSlidesFromLessonPlan(
         title: lessonTitle,
         subtitle: `${schoolName} • ${teacherName}`,
         bullets: [
-          plan.weekNumber || "",
+          plan.dateCoverage || "",
           plan.schoolYear || profile?.schoolYear || "S.Y. 2026-2027",
         ].filter(Boolean),
         footerNote: schoolName,
