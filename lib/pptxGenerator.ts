@@ -221,8 +221,8 @@ export function buildSlidesFromLessonPlan(
       .map((item) => cleanBullet(stripAnswerHints(item), 130));
 
     const assignmentLines = [
-      ...(plan.procedures?.generalization
-        ? [cleanBullet(plan.procedures.generalization, 135)]
+      ...(plan.procedures?.summary
+        ? [cleanBullet(plan.procedures.summary, 135)]
         : []),
       ...(plan.assignment ? [cleanBullet(plan.assignment, 135)] : []),
     ];
@@ -286,8 +286,8 @@ export function buildSlidesFromLessonPlan(
         enabled: true,
         badge: "Pagpapahalaga",
         title: "Mabuting Aral at Integrasyon",
-        bullets: plan.procedures?.generalization
-          ? [cleanBullet(plan.procedures.generalization, 140)]
+        bullets: plan.procedures?.valuesIntegration
+          ? [cleanBullet(plan.procedures.valuesIntegration, 140)]
           : [],
         integrations,
       },
