@@ -15,6 +15,8 @@ import type { LessonPlan, TeacherProfile } from "@/lib/types";
 import {
   PPTX_THEMES,
   CANVA_FREE_TEMPLATES_URL,
+  VERIFIED_FREE_CANVA_TEMPLATES,
+  getCanvaTopicSearchUrl,
   type PptxThemeId,
   type PptxSlideData,
   getRecommendedPptxThemeId,
@@ -62,6 +64,21 @@ export const PptxPreviewModal: React.FC<PptxPreviewModalProps> = ({
   const theme = PPTX_THEMES[themeId];
   const activeSlide = slides[selectedIndex] || slides[0];
   const enabledCount = slides.filter((s) => s.enabled).length;
+  const lessonTitle =
+    plan.templateType === "matatag"
+      ? plan.subjectMatter.paksa
+      : plan.subjectMatter.lesson;
+  const subjectKey =
+    plan.templateType === "matatag"
+      ? "filipino"
+      : (plan.subject || "").toLowerCase();
+  const sortedCanvaTemplates = [...VERIFIED_FREE_CANVA_TEMPLATES].sort(
+    (a, b) => {
+      const aMatch = a.subjects.some((s) => subjectKey.includes(s)) ? 1 : 0;
+      const bMatch = b.subjects.some((s) => subjectKey.includes(s)) ? 1 : 0;
+      return bMatch - aMatch;
+    }
+  );
 
   const toggleSlide = (idx: number) => {
     setSlides((prev) =>
@@ -119,13 +136,24 @@ export const PptxPreviewModal: React.FC<PptxPreviewModalProps> = ({
 
           <div className="flex items-center space-x-2">
             <a
-              href={CANVA_FREE_TEMPLATES_URL}
+              href={getCanvaTopicSearchUrl(lessonTitle)}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-medium text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 transition-colors"
-              title="Browse free presentation templates on Canva"
+              title="Search free Canva presentation templates for this exact lesson topic"
             >
-              <span>Get Free Templates on Canva</span>
+              <span>Search Topic on Canva</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+
+            <a
+              href={CANVA_FREE_TEMPLATES_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hidden sm:inline-flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-medium text-stone-700 bg-white hover:bg-stone-100 border border-stone-200 transition-colors"
+              title="Browse all free presentation templates on Canva"
+            >
+              <span>All Free Canva Templates</span>
               <ExternalLink className="w-3.5 h-3.5" />
             </a>
 
@@ -190,6 +218,27 @@ export const PptxPreviewModal: React.FC<PptxPreviewModalProps> = ({
                 : "Polish with Gemini AI"}
             </span>
           </button>
+        </div>
+
+        {/* Real Free Canva Templates Bar (Verified on canva.com) */}
+        <div className="px-6 py-2.5 border-b border-stone-200 bg-teal-50/40 flex items-center gap-2 overflow-x-auto">
+          <span className="text-[11px] font-semibold text-teal-900 shrink-0">
+            Free Canva Templates:
+          </span>
+          {sortedCanvaTemplates.map((tpl) => (
+            <a
+              key={tpl.id}
+              href={tpl.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-white hover:bg-teal-50 border border-teal-200/80 text-[11px] font-medium text-stone-800 shrink-0 transition-colors"
+              title={`Open "${tpl.title}" (${tpl.pages} pages) in Canva`}
+            >
+              <span>{tpl.title}</span>
+              <span className="text-[10px] text-teal-700">({tpl.subjectTag.split("•")[0].trim()})</span>
+              <ExternalLink className="w-3 h-3 text-teal-600" />
+            </a>
+          ))}
         </div>
 
         {/* Body: Left Slide List + Right 16:9 Live Preview */}

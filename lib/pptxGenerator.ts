@@ -28,6 +28,73 @@ export interface PptxTheme {
 export const CANVA_FREE_TEMPLATES_URL =
   "https://www.canva.com/presentations/templates/";
 
+export interface VerifiedCanvaTemplate {
+  id: string;
+  title: string;
+  subjectTag: string;
+  pages: number;
+  url: string;
+  subjects: string[];
+}
+
+export const VERIFIED_FREE_CANVA_TEMPLATES: VerifiedCanvaTemplate[] = [
+  {
+    id: "EAGCKcnCYgU",
+    title: "Five Senses Science Presentation",
+    subjectTag: "Science • Grade 1 / Kinder 2",
+    pages: 11,
+    url: "https://www.canva.com/templates/EAGCKcnCYgU-five-senses-science-presentation/",
+    subjects: ["science"],
+  },
+  {
+    id: "EAGNkTnCcB0",
+    title: "What Is a Habitat? Presentation",
+    subjectTag: "Science • Elementary",
+    pages: 10,
+    url: "https://www.canva.com/templates/EAGNkTnCcB0-what-is-a-habitat-presentation/",
+    subjects: ["science"],
+  },
+  {
+    id: "EAFEYzRk7Yw",
+    title: "Ethnic Festive Wika Lesson Education Presentation",
+    subjectTag: "Filipino / Wika • Elementary",
+    pages: 8,
+    url: "https://www.canva.com/templates/EAFEYzRk7Yw-beige-blue-and-red-ethnic-festive-wika-lesson-education-presentation/",
+    subjects: ["filipino", "matatag"],
+  },
+  {
+    id: "EAFlRaIrK-g",
+    title: "Rhyming Practice Presentation",
+    subjectTag: "Language Arts • Kindergarten",
+    pages: 10,
+    url: "https://www.canva.com/templates/EAFlRaIrK-g-rhyming-practice-presentation/",
+    subjects: ["language", "english"],
+  },
+  {
+    id: "EAFokR4DaQg",
+    title: "Colorful Alphabet Learning Presentation",
+    subjectTag: "Early Literacy • Kindergarten",
+    pages: 27,
+    url: "https://www.canva.com/templates/EAFokR4DaQg-colorful-alphabet-learning-presentation/",
+    subjects: ["language", "filipino"],
+  },
+  {
+    id: "EAHXSScBILE",
+    title: "Colorful Playful Illustration Kindergarten Presentation",
+    subjectTag: "All Subjects • Kinder 2",
+    pages: 10,
+    url: "https://www.canva.com/templates/EAHXSScBILE-colorful-playful-illustration-kindergarten-presentation/",
+    subjects: ["science", "language", "math", "rve", "filipino"],
+  },
+];
+
+export function getCanvaTopicSearchUrl(lessonTitle: string): string {
+  const clean = (lessonTitle || "elementary lesson")
+    .replace(/^lesson\s*\d+\s*[:\-]\s*/i, "")
+    .trim();
+  return `https://www.canva.com/presentations/templates/?query=${encodeURIComponent(clean)}`;
+}
+
 export const PPTX_THEMES: Record<PptxThemeId, PptxTheme> = {
   "kids-storybook": {
     id: "kids-storybook",
