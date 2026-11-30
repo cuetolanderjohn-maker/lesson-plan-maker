@@ -32,7 +32,9 @@ import {
   Sparkles,
   RefreshCw,
   Image as ImageIcon,
+  Presentation,
 } from "lucide-react";
+import { PptxPreviewModal } from "./PptxPreviewModal";
 
 interface LessonPlanPreviewProps {
   plan: LessonPlan;
@@ -69,6 +71,7 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
 }) => {
   const [isEditing, setIsEditing] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [isPptxModalOpen, setIsPptxModalOpen] = useState(false);
   const [variationSeed, setVariationSeed] = useState(0);
   const [isGeneratingArt, setIsGeneratingArt] = useState(false);
   const lastRenderedIdentityRef = useRef<string>("");
@@ -270,6 +273,16 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
 
           <button
             type="button"
+            onClick={() => setIsPptxModalOpen(true)}
+            className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white shadow-xs transition-all cursor-pointer"
+            title="Create an editable 16:9 PowerPoint presentation from this lesson plan"
+          >
+            <Presentation className="w-3.5 h-3.5" />
+            <span>Create PowerPoint (.pptx)</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleDownloadDocx}
             disabled={isDownloading}
             className="flex items-center space-x-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-sage-600 hover:bg-sage-700 text-white shadow-xs transition-all disabled:opacity-60"
@@ -283,6 +296,13 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
           </button>
         </div>
       </div>
+
+      <PptxPreviewModal
+        isOpen={isPptxModalOpen}
+        onClose={() => setIsPptxModalOpen(false)}
+        plan={plan}
+        profile={profile}
+      />
 
       {/* Paper Container */}
       <div className="print-container bg-white rounded-2xl border border-borderMuted shadow-sm p-4 sm:p-8 overflow-x-auto text-black">
