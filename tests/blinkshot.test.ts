@@ -65,6 +65,6 @@ test("BlinkShot builds Flux payload matching Nutlope/blinkshot specs and iterati
   assert.strictEqual(payload.seed, BLINKSHOT_ITERATIVE_SEED);
 });
 
-test("BlinkShot primary model uses Gemini Image Generation with built-in key", () => {
-  assert.strictEqual(BLINKSHOT_PRIMARY_MODEL, "gemini-2.5-flash-image");
+test("BlinkShot primary model uses keyless FLUX.1-schnell engine", () => {
+  assert.strictEqual(BLINKSHOT_PRIMARY_MODEL, "black-forest-labs/FLUX.1-schnell");
 });

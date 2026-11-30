@@ -512,7 +512,7 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
       if (!dataUri) {
         pushMsg(
           "assistant",
-          `Gemini Image AI is temporarily busy or rate-limited for Slide ${idx + 1}. Click "BlinkShot Visual" again in a moment to retry.`
+          `FLUX.1-schnell is temporarily busy for Slide ${idx + 1}. Click "BlinkShot Visual" again in a moment to retry.`
         );
         return;
       }

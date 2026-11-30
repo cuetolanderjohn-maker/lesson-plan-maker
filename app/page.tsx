@@ -394,7 +394,7 @@ export default function HomePage() {
 
       const blinkCtx = extractBlinkshotLessonContext(plan);
       const blinkPrompt = buildBlinkshotPromptFromPlan(plan);
-      setProgressStatus("Generating lesson illustration with BlinkShot (Together AI)...");
+      setProgressStatus("Generating lesson illustration with FLUX.1-schnell AI...");
       try {
         const illustrationUrl = await generateUniqueLessonIllustration(plan, images, {
           forceNewGeneration: true,
@@ -510,7 +510,7 @@ export default function HomePage() {
 
       const blinkCtx = extractBlinkshotLessonContext(plan);
       const blinkPrompt = buildBlinkshotPromptFromPlan(plan);
-      setProgressStatus("Generating lesson illustration with BlinkShot (Together AI)...");
+      setProgressStatus("Generating lesson illustration with FLUX.1-schnell AI...");
       try {
         const illustrationUrl = await generateUniqueLessonIllustration(plan, images, {
           forceNewGeneration: true,
@@ -629,7 +629,7 @@ export default function HomePage() {
     setIsGenerating(true);
     const blinkCtx = extractBlinkshotLessonContext(selectedSample);
     const blinkPrompt = buildBlinkshotPromptFromPlan(selectedSample);
-    setProgressStatus("Generating lesson illustration with BlinkShot (Together AI)...");
+    setProgressStatus("Generating lesson illustration with FLUX.1-schnell AI...");
     try {
       const illustrationUrl = await generateUniqueLessonIllustration(selectedSample, images, {
         forceNewGeneration: true,

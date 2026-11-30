@@ -104,12 +104,15 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
 
   useEffect(() => {
     let cancelled = false;
-    const isAlreadyRendered =
-      lastRenderedIdentityRef.current === planIdentityKey &&
-      plan.generatedIllustrationUrl &&
+    const hasValidImage =
+      Boolean(plan.generatedIllustrationUrl) &&
       !isLegacyOrFallbackIllustration(plan.generatedIllustrationUrl);
 
-    if (isAlreadyRendered) {
+    if (hasValidImage) {
+      lastRenderedIdentityRef.current = planIdentityKey;
+      return;
+    }
+    if (lastRenderedIdentityRef.current === planIdentityKey) {
       return;
     }
 
@@ -367,7 +370,7 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
               AI Lesson &amp; Story Image Studio
             </span>
             <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
-              Gemini Image AI (Built-In Key)
+              FLUX.1-schnell (Free &bull; No API Key)
             </span>
           </div>
 
