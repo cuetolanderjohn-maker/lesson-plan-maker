@@ -1,17 +1,17 @@
 import type { LessonPlan } from "./types";
+import { getInternalGeminiKey } from "./sampleData";
 
 /**
- * Ported directly from Nutlope/blinkshot (https://github.com/Nutlope/blinkshot)
- * Real-time AI image generation powered by Juggernaut Lightning Flux via Together AI.
+ * Real-time Lesson & Story Image Generator powered by Google Gemini Image Generation
+ * (reusing the app's single built-in/configured Gemini API key — no second key needed).
  */
 
-export const BLINKSHOT_PRIMARY_MODEL =
-  "Rundiffusion/Juggernaut-Lightning-Flux" as const;
+export const BLINKSHOT_PRIMARY_MODEL = "gemini-2.5-flash-image" as const;
 export const BLINKSHOT_FALLBACK_MODELS = [
-  "Rundiffusion/Juggernaut-Lightning-Flux",
-  "black-forest-labs/FLUX.1-schnell-Free",
-  "black-forest-labs/FLUX.1-schnell",
+  "gemini-2.5-flash-image",
+  "gemini-2.0-flash-exp-image-generation",
 ] as const;
+export const GEMINI_IMAGEN_FALLBACK_MODEL = "imagen-3.0-generate-002" as const;
 
 export const BLINKSHOT_WIDTH = 1024;
 export const BLINKSHOT_HEIGHT = 768;
@@ -213,62 +213,82 @@ export async function generateBlinkshotImage(
 ): Promise<string | null> {
   const envKey =
     typeof process !== "undefined"
-      ? process.env.NEXT_PUBLIC_TOGETHER_API_KEY || process.env.TOGETHER_API_KEY
+      ? process.env.NEXT_PUBLIC_GEMINI_API_KEY || process.env.GEMINI_API_KEY
       : undefined;
-  const apiKey = (input.apiKey || envKey || "").trim();
+  const apiKey = (input.apiKey || envKey || getInternalGeminiKey() || "").trim();
   if (!apiKey) {
     return null;
   }
 
   const payload = buildBlinkshotPayload(input);
 
+  // 1. Try Gemini native multimodal image generation models
   for (const model of BLINKSHOT_FALLBACK_MODELS) {
     try {
-      const res = await fetch("https://api.together.xyz/v1/images/generations", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        signal: AbortSignal.timeout(20000),
-        body: JSON.stringify({
-          model,
-          prompt: payload.effectivePrompt,
-          width: payload.width,
-          height: payload.height,
-          steps: payload.steps,
-          seed: payload.seed,
-          n: 1,
-          response_format: "b64_json",
-        }),
-      });
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: AbortSignal.timeout(25000),
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: payload.effectivePrompt }] }],
+            generationConfig: {
+              responseModalities: ["TEXT", "IMAGE"],
+            },
+          }),
+        }
+      );
 
       if (!res.ok) continue;
       const data = await res.json();
-      const b64 = data?.data?.[0]?.b64_json;
+      const parts = data?.candidates?.[0]?.content?.parts || [];
+      const imgPart = parts.find(
+        (p: {
+          inlineData?: { data?: string; mimeType?: string };
+          inline_data?: { data?: string; mime_type?: string };
+        }) => p.inlineData?.data || p.inline_data?.data
+      );
+      const b64 = imgPart?.inlineData?.data || imgPart?.inline_data?.data;
       if (b64 && typeof b64 === "string" && b64.length > 100) {
-        const isPng = b64.startsWith("iVBOR");
-        return `data:image/${isPng ? "png" : "jpeg"};base64,${b64}`;
-      }
-      const url = data?.data?.[0]?.url;
-      if (url && typeof url === "string") {
-        const imgRes = await fetch(url, { signal: AbortSignal.timeout(12000) });
-        if (imgRes.ok) {
-          const buf = await imgRes.arrayBuffer();
-          if (typeof Buffer !== "undefined") {
-            return `data:image/jpeg;base64,${Buffer.from(buf).toString("base64")}`;
-          }
-          const bytes = new Uint8Array(buf);
-          let binary = "";
-          for (let i = 0; i < bytes.length; i++) {
-            binary += String.fromCharCode(bytes[i]);
-          }
-          return `data:image/jpeg;base64,${btoa(binary)}`;
-        }
+        const mime =
+          imgPart?.inlineData?.mimeType ||
+          imgPart?.inline_data?.mime_type ||
+          "image/png";
+        return `data:${mime};base64,${b64}`;
       }
     } catch {
-      // try next Flux model
+      // try next Gemini image model
     }
+  }
+
+  // 2. Fallback to Imagen 3 predict endpoint on the same Gemini API key
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_IMAGEN_FALLBACK_MODEL}:predict?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(25000),
+        body: JSON.stringify({
+          instances: [{ prompt: payload.effectivePrompt }],
+          parameters: {
+            sampleCount: 1,
+            aspectRatio: "4:3",
+          },
+        }),
+      }
+    );
+    if (res.ok) {
+      const data = await res.json();
+      const b64 = data?.predictions?.[0]?.bytesBase64Encoded;
+      if (b64 && typeof b64 === "string" && b64.length > 100) {
+        const mime = data?.predictions?.[0]?.mimeType || "image/png";
+        return `data:${mime};base64,${b64}`;
+      }
+    }
+  } catch {
+    // rate-limited or unavailable
   }
 
   return null;

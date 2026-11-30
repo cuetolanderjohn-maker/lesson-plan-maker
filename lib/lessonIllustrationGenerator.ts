@@ -13,7 +13,7 @@ export interface IllustrationGeneratorOptions {
   iterativeMode?: boolean;
   variationSeed?: number;
   forceNewGeneration?: boolean;
-  togetherApiKey?: string;
+  geminiApiKey?: string;
 }
 
 export function inferIllustrationStyle(plan: {
@@ -58,7 +58,7 @@ export async function generateUniqueLessonIllustration(
     prompt,
     style: styleSlug,
     iterativeMode: options?.iterativeMode ?? false,
-    apiKey: options?.togetherApiKey,
+    apiKey: options?.geminiApiKey,
     seed: options?.variationSeed,
   });
 

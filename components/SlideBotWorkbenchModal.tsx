@@ -485,14 +485,6 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
 
   const handleGenerateSlideBlinkshotVisual = async (idx: number) => {
     if (generatingBlinkshotIdx !== null || regeneratingSlideIdx !== null) return;
-    const apiKey = profile.togetherApiKey?.trim() || "";
-    if (!apiKey) {
-      pushMsg(
-        "assistant",
-        "To generate a BlinkShot AI visual for a slide, please add your Together AI API Key in Curriculum Settings & Profile first."
-      );
-      return;
-    }
 
     const outlineSlide = outline[idx];
     const designSlide = designPlan[idx];
@@ -515,12 +507,12 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
         prompt,
         style: styleSlug,
         iterativeMode: false,
-        apiKey,
+        apiKey: profile.geminiApiKey,
       });
       if (!dataUri) {
         pushMsg(
           "assistant",
-          `Could not generate BlinkShot image for Slide ${idx + 1}. Please verify your Together AI API Key in Curriculum Settings.`
+          `Gemini Image AI is temporarily busy or rate-limited for Slide ${idx + 1}. Click "BlinkShot Visual" again in a moment to retry.`
         );
         return;
       }

@@ -65,11 +65,6 @@ test("BlinkShot builds Flux payload matching Nutlope/blinkshot specs and iterati
   assert.strictEqual(payload.seed, BLINKSHOT_ITERATIVE_SEED);
 });
 
-test("generateBlinkshotImage returns null cleanly without fallback art when Together API key is unset", async () => {
-  const res = await generateBlinkshotImage({
-    prompt: "Children reading a storybook",
-    style: "storybook",
-    apiKey: "",
-  });
-  assert.strictEqual(res, null);
+test("BlinkShot primary model uses Gemini Image Generation with built-in key", () => {
+  assert.strictEqual(BLINKSHOT_PRIMARY_MODEL, "gemini-2.5-flash-image");
 });

@@ -104,9 +104,6 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
 
   useEffect(() => {
     let cancelled = false;
-    if (!profile.togetherApiKey?.trim()) {
-      return;
-    }
     const isAlreadyRendered =
       lastRenderedIdentityRef.current === planIdentityKey &&
       plan.generatedIllustrationUrl &&
@@ -132,7 +129,7 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
             iterativeMode,
             variationSeed,
             forceNewGeneration: true,
-            togetherApiKey: profile.togetherApiKey,
+            geminiApiKey: profile.geminiApiKey,
           }
         );
         if (!cancelled && dataUri) {
@@ -147,7 +144,7 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
           });
         }
       } catch (err) {
-        console.warn("BlinkShot render skipped:", err);
+        console.warn("Gemini image render skipped:", err);
       } finally {
         if (!cancelled) {
           setIsGeneratingArt(false);
@@ -158,17 +155,13 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [planIdentityKey, profile.togetherApiKey]);
+  }, [planIdentityKey, profile.geminiApiKey]);
 
   const handleRegenerateIllustration = async (
     customStyle?: IllustrationStyle,
     overridePrompt?: string,
     overrideBlinkStyle?: BlinkshotStyleSlug
   ) => {
-    if (!profile.togetherApiKey?.trim()) {
-      if (onOpenSettings) onOpenSettings();
-      return;
-    }
     setIsGeneratingArt(true);
     try {
       const nextSeed = variationSeed + 1;
@@ -187,7 +180,7 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
           iterativeMode,
           variationSeed: iterativeMode ? 123 : nextSeed,
           forceNewGeneration: true,
-          togetherApiKey: profile.togetherApiKey,
+          geminiApiKey: profile.geminiApiKey,
         }
       );
       if (dataUri) {
@@ -365,16 +358,16 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
         profile={profile}
       />
 
-      {/* Live BlinkShot Real-Time Prompt & Style Studio Bar (Nutlope/blinkshot) */}
+      {/* Live Gemini AI Lesson & Story Image Studio Bar */}
       <div className="print:hidden rounded-2xl border border-amber-200/90 bg-amber-50/40 p-3.5 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center space-x-2">
             <Sparkles className="w-4 h-4 text-amber-600" />
             <span className="text-xs font-bold text-stone-900">
-              BlinkShot Real-Time Lesson &amp; Story Image Studio
+              AI Lesson &amp; Story Image Studio
             </span>
             <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
-              Juggernaut Lightning Flux
+              Gemini Image AI (Built-In Key)
             </span>
           </div>
 
@@ -384,9 +377,7 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
               onChange={(e) => {
                 const next = e.target.value as BlinkshotStyleSlug;
                 setBlinkStyle(next);
-                if (profile.togetherApiKey?.trim()) {
-                  handleRegenerateIllustration(undefined, blinkPrompt, next);
-                }
+                handleRegenerateIllustration(undefined, blinkPrompt, next);
               }}
               className="text-xs px-2.5 py-1.5 rounded-xl bg-white border border-amber-200 text-stone-800 font-medium"
             >
@@ -409,51 +400,40 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
           </div>
         </div>
 
-        {!profile.togetherApiKey?.trim() ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 bg-white/90 border border-amber-200 rounded-xl px-3.5 py-2.5 text-xs">
-            <span className="text-stone-700">
-              Add your <strong>Together AI API Key</strong> in Settings to auto-generate real-time BlinkShot illustrations inside every Lesson Plan, Word .docx, and 10-slide PPT.
-            </span>
-            {onOpenSettings && (
-              <button
-                type="button"
-                onClick={onOpenSettings}
-                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs cursor-pointer shrink-0"
-              >
-                Set Together AI Key
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="text"
-              value={blinkPrompt}
-              onChange={(e) => setBlinkPrompt(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  handleRegenerateIllustration(undefined, blinkPrompt, blinkStyle);
-                }
-              }}
-              placeholder="Describe the lesson or story scene for BlinkShot..."
-              className="flex-1 min-w-[220px] text-xs px-3 py-2 rounded-xl bg-white border border-amber-200 text-stone-800"
-            />
-            <button
-              type="button"
-              onClick={() =>
-                handleRegenerateIllustration(undefined, blinkPrompt, blinkStyle)
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            value={blinkPrompt}
+            onChange={(e) => setBlinkPrompt(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                handleRegenerateIllustration(undefined, blinkPrompt, blinkStyle);
               }
-              disabled={isGeneratingArt}
-              className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white cursor-pointer disabled:opacity-60"
-            >
-              <RefreshCw
-                className={`w-3.5 h-3.5 ${isGeneratingArt ? "animate-spin" : ""}`}
-              />
-              <span>{isGeneratingArt ? "Generating..." : "Generate BlinkShot"}</span>
-            </button>
-          </div>
-        )}
+            }}
+            placeholder="Describe the lesson or story scene to generate..."
+            className="flex-1 min-w-[220px] text-xs px-3 py-2 rounded-xl bg-white border border-amber-200 text-stone-800"
+          />
+          <button
+            type="button"
+            onClick={() =>
+              handleRegenerateIllustration(undefined, blinkPrompt, blinkStyle)
+            }
+            disabled={isGeneratingArt}
+            className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${isGeneratingArt ? "animate-spin" : ""}`}
+            />
+            <span>
+              {isGeneratingArt
+                ? "Generating..."
+                : plan.generatedIllustrationUrl
+                ? "Regenerate Image"
+                : "Generate / Retry Image"}
+            </span>
+          </button>
+        </div>
       </div>
 
       {/* Paper Container */}

@@ -398,7 +398,7 @@ export default function HomePage() {
       try {
         const illustrationUrl = await generateUniqueLessonIllustration(plan, images, {
           forceNewGeneration: true,
-          togetherApiKey: profile.togetherApiKey,
+          geminiApiKey: profile.geminiApiKey,
           customPrompt: blinkPrompt,
         });
         plan = {
@@ -514,7 +514,7 @@ export default function HomePage() {
       try {
         const illustrationUrl = await generateUniqueLessonIllustration(plan, images, {
           forceNewGeneration: true,
-          togetherApiKey: activeProfile.togetherApiKey,
+          geminiApiKey: activeProfile.geminiApiKey,
           customPrompt: blinkPrompt,
         });
         plan = {
@@ -633,7 +633,7 @@ export default function HomePage() {
     try {
       const illustrationUrl = await generateUniqueLessonIllustration(selectedSample, images, {
         forceNewGeneration: true,
-        togetherApiKey: profile.togetherApiKey,
+        geminiApiKey: profile.geminiApiKey,
         customPrompt: blinkPrompt,
       });
       setCurrentPlan({
