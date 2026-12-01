@@ -110,7 +110,7 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
     },
     fontSchemeId: defaultPreset.fontScheme,
     logoDataUri: null,
-    logoPosition: "top-right",
+    logoPosition: "none",
     pageNumberPosition: "bottom-center",
     templateDataUri: null,
     templateAnalysis: null,
@@ -889,17 +889,17 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5">
                   {outline.map((item, idx) => {
                     const mats = pageMaterials[idx] || [];
                     return (
                       <div
                         key={idx}
-                        className={`rounded-2xl border p-4 space-y-2.5 shadow-2xs ${bgCard}`}
+                        className={`rounded-2xl border p-4 space-y-2.5 shadow-2xs overflow-hidden ${bgCard}`}
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center space-x-2">
-                            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-600 text-white">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center space-x-2 min-w-0 flex-1">
+                            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-600 text-white shrink-0">
                               Slide {idx + 1}
                             </span>
                             <input
@@ -914,11 +914,11 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
                                   )
                                 )
                               }
-                              className="text-xs font-semibold bg-transparent border-b border-transparent focus:border-blue-500 px-1 py-0.5"
+                              className="text-xs font-semibold bg-transparent border-b border-transparent focus:border-blue-500 px-1 py-0.5 min-w-0 flex-1 truncate"
                             />
                           </div>
 
-                          <div className="flex items-center space-x-1">
+                          <div className="flex items-center space-x-1 shrink-0">
                             {idx > 0 && (
                               <button
                                 type="button"
@@ -927,7 +927,7 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
                                 }
                                 disabled={generatingBlinkshotIdx !== null}
                                 className="inline-flex items-center space-x-1 px-2 py-1 rounded-lg text-[11px] font-medium bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 disabled:opacity-50 cursor-pointer"
-                                title="Generate a real-time BlinkShot AI illustration for this slide"
+                                title="Generate a real-time FLUX.1-schnell AI illustration for this slide"
                               >
                                 {generatingBlinkshotIdx === idx ? (
                                   <Loader2 className="w-3 h-3 animate-spin" />
@@ -936,8 +936,8 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
                                 )}
                                 <span>
                                   {generatingBlinkshotIdx === idx
-                                    ? "BlinkShot..."
-                                    : "BlinkShot Visual"}
+                                    ? "Generating..."
+                                    : "AI Visual"}
                                 </span>
                               </button>
                             )}

@@ -17,29 +17,32 @@ import {
   defaultTeacherProfile,
 } from "../lib/sampleData";
 
-const sampleSettings: SlideBotSettings = {
-  stylePreset: "science",
-  designPrinciples: SLIDEBOT_STYLE_PRESETS.science.principles,
+const playfulSettings: SlideBotSettings = {
+  stylePreset: "playful",
+  designPrinciples: SLIDEBOT_STYLE_PRESETS.playful.principles,
   contentRichness: "default",
   quality: "high",
-  colorSchemeId: "science",
+  colorSchemeId: "playful",
   useCustomColors: false,
   customColors: {
-    background: "#FFFFFF",
-    primary: "#059669",
-    secondary: "#0284C7",
-    accent: "#F59E0B",
-    textPrimary: "#0F172A",
+    background: "#F4F7FE",
+    primary: "#FFCA00",
+    secondary: "#9B7EDE",
+    accent: "#EB4E3D",
+    textPrimary: "#0F0F0F",
   },
-  fontSchemeId: "classroom",
+  fontSchemeId: "playful",
   logoDataUri: null,
-  logoPosition: "top-right",
+  logoPosition: "none",
   pageNumberPosition: "bottom-center",
   templateDataUri: null,
   templateAnalysis: null,
 };
 
-test("SlideBot AI builds 10-slide classroom standard outlines with Story slides when a story exists", () => {
+test("SlideBot AI defaults to Playful Kids Doodle preset and 10-slide classroom standard", () => {
+  assert.strictEqual(getDefaultPresetForPlan(sampleMatatagPlan), "playful");
+  assert.strictEqual(getDefaultPresetForPlan(sampleK2SciencePlan), "playful");
+
   // 1. Filipino lesson WITH story ("Iyan ang lider") -> 10 slides including Story Part 1 & Part 2
   const filipinoOutline = buildInitialLessonOutline(
     sampleMatatagPlan,
@@ -51,7 +54,6 @@ test("SlideBot AI builds 10-slide classroom standard outlines with Story slides 
   assert.strictEqual(filipinoOutline[4].theme, "Ikalawang Bahagi ng Kuwento");
   assert.ok(filipinoOutline[7].theme.includes("Gawain 1"));
   assert.ok(filipinoOutline[8].theme.includes("Gawain 2"));
-  assert.strictEqual(getDefaultPresetForPlan(sampleMatatagPlan), "storybook");
 
   // 2. Science lesson WITHOUT story ("Care for the Sense Organs") -> 10 slides focused on Concepts & Activities
   const scienceOutline = buildInitialLessonOutline(
@@ -65,7 +67,6 @@ test("SlideBot AI builds 10-slide classroom standard outlines with Story slides 
   assert.strictEqual(scienceOutline[5].theme, "Deepening & Examples");
   assert.strictEqual(scienceOutline[7].theme, "Classroom Activity 1");
   assert.strictEqual(scienceOutline[8].theme, "Classroom Activity 2");
-  assert.strictEqual(getDefaultPresetForPlan(sampleK2SciencePlan), "science");
 
   // 3. English RVE lesson WITH story ("God Gives Us Jesus") -> 10 slides including Story Part 1 & Part 2
   const rveOutline = buildInitialLessonOutline(
@@ -87,45 +88,55 @@ test("SlideBot AI builds 10-slide classroom standard outlines with Story slides 
   );
 });
 
-test("SlideBot AI maps Story Part 1 & Warm-Up to split-visual and generates valid 10-slide PPTX", async () => {
+test("SlideBot AI maps every slide to distinct playful visual layouts (zero plain bullet slides) and exports valid PPTX", async () => {
+  // Story deck layout mapping
   const filOutline = buildInitialLessonOutline(
     sampleMatatagPlan,
     defaultTeacherProfile
   );
   const filDesign = await generateStyleDesignPlan(
     filOutline,
-    sampleSettings,
+    playfulSettings,
     sampleMatatagPlan
   );
   assert.strictEqual(filDesign.length, 10);
   assert.strictEqual(filDesign[0].layoutKind, "cover");
-  assert.strictEqual(filDesign[2].layoutKind, "split-visual"); // Warm-Up / Pagganyak
-  assert.strictEqual(filDesign[3].layoutKind, "split-visual"); // Story Part 1 / Unang Bahagi ng Kuwento
-  assert.strictEqual(filDesign[7].layoutKind, "quiz-cards");
-  assert.strictEqual(filDesign[8].layoutKind, "quiz-cards");
+  assert.strictEqual(filDesign[1].layoutKind, "numbered-grid");
+  assert.strictEqual(filDesign[2].layoutKind, "split-visual");
+  assert.strictEqual(filDesign[3].layoutKind, "split-visual");
+  assert.strictEqual(filDesign[4].layoutKind, "centered-story");
+  assert.strictEqual(filDesign[5].layoutKind, "three-columns");
+  assert.strictEqual(filDesign[6].layoutKind, "numbered-grid");
+  assert.strictEqual(filDesign[7].layoutKind, "activity-grid");
+  assert.strictEqual(filDesign[8].layoutKind, "activity-grid");
+  assert.strictEqual(filDesign[9].layoutKind, "starburst-banner");
 
-  const outline = buildInitialLessonOutline(
+  // Non-story deck layout mapping
+  const sciOutline = buildInitialLessonOutline(
     sampleK2SciencePlan,
     defaultTeacherProfile
   );
-  const designPlan = await generateStyleDesignPlan(
-    outline,
-    sampleSettings,
+  const sciDesign = await generateStyleDesignPlan(
+    sciOutline,
+    playfulSettings,
     sampleK2SciencePlan
   );
-  assert.strictEqual(designPlan.length, 10);
+  assert.strictEqual(sciDesign.length, 10);
+  assert.strictEqual(sciDesign[3].layoutKind, "three-columns");
+  assert.strictEqual(sciDesign[4].layoutKind, "centered-story");
+  assert.strictEqual(sciDesign[5].layoutKind, "three-columns");
 
   const renderedSlide = await generateSlideBotSlideImage(
-    designPlan[0],
-    designPlan.length,
-    sampleSettings
+    sciDesign[0],
+    sciDesign.length,
+    playfulSettings
   );
   assert.ok(renderedSlide.imageDataUri.startsWith("data:image/"));
 
   const pptxBuffer = (await generateSlideBotEditablePptx(
-    designPlan,
-    sampleSettings,
-    sampleK2SciencePlan,
+    filDesign,
+    playfulSettings,
+    sampleMatatagPlan,
     defaultTeacherProfile
   )) as ArrayBuffer;
   const bytes = new Uint8Array(pptxBuffer);

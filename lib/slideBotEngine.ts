@@ -114,11 +114,12 @@ export interface SlideBotOutlinePage {
 export type SlideLayoutKind =
   | "cover"
   | "split-visual"
-  | "grid-cards"
-  | "steps-flow"
-  | "integration-matrix"
-  | "quiz-cards"
-  | "summary-card";
+  | "numbered-grid"
+  | "three-columns"
+  | "centered-story"
+  | "activity-grid"
+  | "starburst-banner"
+  | "integration-matrix";
 
 export interface SlideBotDesignPage {
   page: number;
@@ -163,6 +164,18 @@ export interface SlideBotSettings {
 }
 
 export const SLIDEBOT_COLOR_SCHEMES: Record<string, SlideBotColorScheme> = {
+  playful: {
+    id: "playful",
+    name: "Playful Kids Doodle",
+    colors: ["#FFCA00", "#9B7EDE", "#EB4E3D", "#F4F7FE"],
+    background: "#F4F7FE",
+    primary: "#FFCA00",
+    secondary: "#9B7EDE",
+    accent: "#EB4E3D",
+    textPrimary: "#0F0F0F",
+    textSecondary: "#2D3748",
+    cardBg: "#EBF1FC",
+  },
   storybook: {
     id: "storybook",
     name: "Storybook Warmth",
@@ -238,6 +251,13 @@ export const SLIDEBOT_COLOR_SCHEMES: Record<string, SlideBotColorScheme> = {
 };
 
 export const SLIDEBOT_FONT_SCHEMES: Record<string, SlideBotFontScheme> = {
+  playful: {
+    id: "playful",
+    name: "Playful Kids Comic (Comic Sans MS + Arial)",
+    titleFont: "Comic Sans MS",
+    bodyFont: "Arial",
+    sizes: { mainTitle: 48, pageTitle: 34, body: 20, caption: 15 },
+  },
   classroom: {
     id: "classroom",
     name: "Classroom Clear (Arial)",
@@ -262,6 +282,20 @@ export const SLIDEBOT_FONT_SCHEMES: Record<string, SlideBotFontScheme> = {
 };
 
 export const SLIDEBOT_STYLE_PRESETS: Record<string, SlideBotStylePreset> = {
+  playful: {
+    id: "playful",
+    name: "Playful Kids Doodle",
+    colorScheme: "playful",
+    fontScheme: "playful",
+    description:
+      "Illustrated kids presentation with bold ink-black doodle cards, yellow/lavender/coral tabs, rainbow cover & starbursts",
+    tags: ["Playful Doodle", "Tabbed & Numbered Cards", "Zero Plain Bullets"],
+    principles: `- Overall style: Colorful playful illustrated children's presentation on pastel sky-white (#F4F7FE) canvas
+- Bold ink-black comic outlines (#0F0F0F) on soft ice-blue (#EBF1FC) rounded cards
+- Sunny yellow (#FFCA00), lavender (#9B7EDE), and coral red (#EB4E3D) badges, tabs, rainbows, and starburst doodles
+- Every slide uses a distinct visual structure (numbered circle grid, 3-column pill tabs, centered story, 2x2 activity blocks, starburst banner) — never plain bullet lists
+- Strictly hide quiz/activity answers on student slides`,
+  },
   storybook: {
     id: "storybook",
     name: "Storybook Classroom",
@@ -424,12 +458,8 @@ async function callGeminiText(
   return null;
 }
 
-export function getDefaultPresetForPlan(plan: LessonPlan): string {
-  if (plan.templateType === "matatag") return "storybook";
-  const subj = (plan.subject || "").toLowerCase();
-  if (subj.includes("science")) return "science";
-  if (subj.includes("math") || subj.includes("rve")) return "business";
-  return "storybook";
+export function getDefaultPresetForPlan(_plan: LessonPlan): string {
+  return "playful";
 }
 
 export function getEffectiveColorScheme(
@@ -1186,29 +1216,61 @@ function inferLayoutKind(
   if (page.integrations && page.integrations.length > 0) {
     return "integration-matrix";
   }
+  const themeLower = page.theme.toLowerCase();
   const combined = `${page.theme} ${page.title}`.toLowerCase();
+
   if (
-    /motivation|pagganyak|warm-up|wonder|picture|larawan|unang bahagi ng kuwento|story part 1|story time/.test(
+    index === total - 1 ||
+    /homework|assignment|takdang|wrap-up|paglalahat/.test(themeLower)
+  ) {
+    return "starburst-banner";
+  }
+  if (
+    /motivation|pagganyak|warm-up|unang bahagi ng kuwento|story part 1|story time/.test(
       combined
     )
   ) {
     return "split-visual";
   }
-  if (/quiz|activity|practice|gawain|pagsasanay|subukan|seatwork/.test(combined)) {
-    return "quiz-cards";
+  if (/quiz|activity|practice|gawain|pagsasanay|seatwork/.test(themeLower)) {
+    return "activity-grid";
   }
-  if (index === total - 1 || /homework|assignment|takdang|wrap-up|tandaan/.test(combined)) {
-    return "summary-card";
+  if (/objective|layunin|question|tanong/.test(themeLower)) {
+    return "numbered-grid";
   }
-  if (/objective|layunin|question|tanong/.test(combined)) {
-    return "steps-flow";
+  if (
+    /ikalawang bahagi ng kuwento|story part 2|konsepto ng aralin 2|concept 2/.test(
+      themeLower
+    )
+  ) {
+    return "centered-story";
   }
-  return "grid-cards";
+  return "three-columns";
+}
+
+function expandBulletsForCards(bullets: string[], targetCount: number): string[] {
+  const clean = bullets.map((b) => b.trim()).filter(Boolean);
+  if (clean.length >= targetCount || clean.length === 0) {
+    return clean.slice(0, targetCount);
+  }
+  const expanded: string[] = [];
+  for (const item of clean) {
+    const sentences = item
+      .split(/(?<=[.?!;])\s+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length > 4);
+    if (sentences.length > 1 && clean.length + expanded.length < targetCount + 1) {
+      expanded.push(...sentences);
+    } else {
+      expanded.push(item);
+    }
+  }
+  return expanded.slice(0, targetCount);
 }
 
 /**
  * Port of SlideBot-AI's `STYLE_GENERATION_PROMPT` & `REFINE_STYLE_PROMPT`:
- * Generates per-page visual layout concepts and detailed Gemini slide image prompts.
+ * Generates per-page visual layout concepts and detailed slide design specs.
  */
 export async function generateStyleDesignPlan(
   outline: SlideBotOutlinePage[],
@@ -1220,7 +1282,7 @@ export async function generateStyleDesignPlan(
   const scheme = getEffectiveColorScheme(settings);
   const font =
     SLIDEBOT_FONT_SCHEMES[settings.fontSchemeId] ||
-    SLIDEBOT_FONT_SCHEMES.classroom;
+    SLIDEBOT_FONT_SCHEMES.playful;
 
   const basePages: SlideBotDesignPage[] = outline.map((o, idx) => {
     const layoutKind = inferLayoutKind(o, idx, outline.length);
@@ -1232,16 +1294,22 @@ export async function generateStyleDesignPlan(
 
     const designConcept =
       layoutKind === "cover"
-        ? `Widescreen 16:9 title cover on ${scheme.background} with ${scheme.primary} header ribbon, LCCP crest badge, and bold ${font.titleFont} typography.`
+        ? `Playful Rainbow Cover: centered ${scheme.primary} pill badge, bold uppercase comic title, yellow double-underline, bottom rainbow arc, and corner starbursts.`
         : layoutKind === "split-visual"
-        ? `Two-column split discovery layout: structured prompt card on the left and framed lesson illustration on the right.`
-        : layoutKind === "integration-matrix"
-        ? `2x2 color-coded values integration grid (#93C37D Laudato Si, #A34500 Justice & Peace, #B4A6D5 GAD, #FF9900 LCCP-Care) beneath a summary banner.`
-        : layoutKind === "quiz-cards"
-        ? `Interactive classroom activity cards with numbered badges in ${scheme.primary} (student-safe: answers hidden).`
-        : `Clean structured card layout on ${scheme.background} using ${scheme.primary} & ${scheme.secondary} accents with 22pt+ ${font.bodyFont} text.`;
+        ? `Framed Story & Discovery Split: ice-blue comic-outlined card on the left + framed FLUX.1-schnell illustration on the right with golden starburst badge.`
+        : layoutKind === "numbered-grid"
+        ? `2x2 Numbered Doodle Cards: four soft ice-blue rounded boxes with bold ink-black borders and overlapping colored circle badges (1-4).`
+        : layoutKind === "three-columns"
+        ? `3-Column Tabbed Cards: three tall rounded cards with bold black outlines topped by protruding Lavender, Coral, and Yellow pill tabs.`
+        : layoutKind === "centered-story"
+        ? `Centered Story & Concept Canvas: bold playful headline, centered readable narrative block, framed by bottom starbursts and squiggle doodles.`
+        : layoutKind === "activity-grid"
+        ? `2x2 Playful Activity Grid: bold left-aligned title with four illustrated classroom activity blocks (student-safe: answers hidden).`
+        : layoutKind === "starburst-banner"
+        ? `Starburst Wrap-Up Banner: giant rounded black-outlined banner card with overlapping 10-point golden starburst corner badge.`
+        : `2x2 Color-Coded Values Integration Grid.`;
 
-    const prompt = `16:9 classroom presentation slide design. Background: ${scheme.background}, primary accent: ${scheme.primary}, secondary accent: ${scheme.secondary}. Slide header badge: "${o.theme}". Main title: "${o.title}". Key points: ${bullets.join("; ")}. Style: ${settings.designPrinciples.replace(/\s+/g, " ").slice(0, 220)}. Crisp, clean vector cards, warm educational aesthetics, no clutter.`;
+    const prompt = `16:9 playful illustrated children's presentation slide (${layoutKind}). Background: ${scheme.background}, accents: ${scheme.primary}, ${scheme.secondary}, ${scheme.accent}, bold ink-black comic outlines. Header: "${o.theme}". Title: "${o.title}". Content: ${bullets.join("; ")}. Font: ${font.titleFont}. Zero plain bullet lists.`;
 
     return {
       page: o.page,
@@ -1361,10 +1429,264 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
+function drawStarburst(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  outerR: number,
+  innerR: number,
+  points: number,
+  fillColor: string,
+  rotation = -0.25
+) {
+  ctx.save();
+  ctx.beginPath();
+  const total = points * 2;
+  for (let i = 0; i < total; i++) {
+    const r = i % 2 === 0 ? outerR : innerR;
+    const angle = rotation + (i * Math.PI) / points;
+    const x = cx + Math.cos(angle) * r;
+    const y = cy + Math.sin(angle) * r;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = fillColor;
+  ctx.fill();
+  ctx.lineWidth = 5;
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = "#0F0F0F";
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawRainbowArc(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  bottomY: number,
+  outerR: number,
+  bands: string[]
+) {
+  ctx.save();
+  const bandThickness = 28;
+  bands.forEach((color, idx) => {
+    const rOuter = outerR - idx * bandThickness;
+    const rInner = rOuter - bandThickness;
+    if (rInner <= 20) return;
+    ctx.beginPath();
+    ctx.arc(cx, bottomY, rOuter, Math.PI, 0, false);
+    ctx.arc(cx, bottomY, rInner, 0, Math.PI, true);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.lineWidth = 5;
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = "#0F0F0F";
+    ctx.stroke();
+  });
+  ctx.restore();
+}
+
+function drawSquiggleRibbon(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  fillColor: string,
+  shadowColor: string
+) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  const traceWave = () => {
+    ctx.beginPath();
+    ctx.moveTo(0, 28);
+    ctx.bezierCurveTo(22, 68, 52, 68, 68, 22);
+    ctx.bezierCurveTo(84, -22, 118, -22, 136, 26);
+    ctx.bezierCurveTo(154, 72, 186, 72, 206, 16);
+  };
+
+  ctx.save();
+  ctx.translate(6, 8);
+  traceWave();
+  ctx.strokeStyle = "#0F0F0F";
+  ctx.lineWidth = 28;
+  ctx.stroke();
+  ctx.strokeStyle = shadowColor;
+  ctx.lineWidth = 18;
+  ctx.stroke();
+  ctx.restore();
+
+  traceWave();
+  ctx.strokeStyle = "#0F0F0F";
+  ctx.lineWidth = 28;
+  ctx.stroke();
+  ctx.strokeStyle = fillColor;
+  ctx.lineWidth = 18;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawDoubleUnderline(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  y: number,
+  w: number,
+  color: string
+) {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineCap = "round";
+  ctx.lineWidth = 13;
+  ctx.beginPath();
+  ctx.moveTo(cx - w / 2, y + 8);
+  ctx.quadraticCurveTo(cx, y - 14, cx + w / 2, y + 10);
+  ctx.stroke();
+
+  ctx.lineWidth = 11;
+  ctx.beginPath();
+  ctx.moveTo(cx - w * 0.36, y + 30);
+  ctx.quadraticCurveTo(cx - w * 0.04, y + 16, cx + w * 0.18, y + 30);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawProtrudingPillTab(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  fillColor: string,
+  label: string,
+  fontFace: string
+) {
+  ctx.save();
+  const r = 18;
+  const tip = 36;
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - tip, y);
+  ctx.quadraticCurveTo(x + w, y + h * 0.18, x + w, y + h / 2);
+  ctx.quadraticCurveTo(x + w, y + h * 0.82, x + w - tip, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+
+  ctx.fillStyle = fillColor;
+  ctx.fill();
+  ctx.lineWidth = 4.5;
+  ctx.strokeStyle = "#0F0F0F";
+  ctx.stroke();
+
+  ctx.fillStyle = "#0F0F0F";
+  ctx.font = `900 28px ${fontFace}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label.toUpperCase(), x + (w - tip * 0.35) / 2, y + h / 2 + 2);
+  ctx.textAlign = "left";
+  ctx.restore();
+}
+
+function drawPlayfulCharacterEmblem(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  bgColor: string,
+  variant: number
+) {
+  ctx.save();
+  // Outer comic circle
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = bgColor;
+  ctx.fill();
+  ctx.lineWidth = 4.5;
+  ctx.strokeStyle = "#0F0F0F";
+  ctx.stroke();
+
+  // Cheerful cartoon kid face / playfulclassroom emblem inside
+  const faceR = r * 0.62;
+  ctx.beginPath();
+  ctx.arc(cx, cy + 6, faceR, 0, Math.PI * 2);
+  ctx.fillStyle = "#FFD8C2";
+  ctx.fill();
+  ctx.lineWidth = 3.5;
+  ctx.strokeStyle = "#0F0F0F";
+  ctx.stroke();
+
+  // Playful hair tufts (varies per child character matching 10.jpg)
+  ctx.fillStyle = "#0F0F0F";
+  ctx.beginPath();
+  ctx.arc(cx, cy - faceR * 0.25, faceR * 0.98, Math.PI * 1.05, Math.PI * 1.95);
+  ctx.fill();
+  if (variant % 2 === 1) {
+    // Twin buns!
+    ctx.beginPath();
+    ctx.arc(cx - faceR * 0.78, cy - faceR * 0.72, faceR * 0.32, 0, Math.PI * 2);
+    ctx.arc(cx + faceR * 0.78, cy - faceR * 0.72, faceR * 0.32, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // Little hair sprout!
+    ctx.beginPath();
+    ctx.ellipse(cx + 4, cy - faceR * 1.02, 8, 15, 0.3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Big expressive cartoon eyes
+  ctx.fillStyle = "#0F0F0F";
+  ctx.beginPath();
+  ctx.arc(cx - faceR * 0.34, cy + 4, faceR * 0.18, 0, Math.PI * 2);
+  ctx.arc(cx + faceR * 0.34, cy + 4, faceR * 0.18, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Eye sparkles
+  ctx.fillStyle = "#FFFFFF";
+  ctx.beginPath();
+  ctx.arc(cx - faceR * 0.39, cy - 1, faceR * 0.06, 0, Math.PI * 2);
+  ctx.arc(cx + faceR * 0.29, cy - 1, faceR * 0.06, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Happy open smile
+  ctx.beginPath();
+  ctx.arc(cx, cy + faceR * 0.34, faceR * 0.26, 0.1, Math.PI - 0.1);
+  ctx.closePath();
+  ctx.fillStyle = "#EB4E3D";
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = "#0F0F0F";
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawDoodleDot(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  fillColor: string
+) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = fillColor;
+  ctx.fill();
+  ctx.lineWidth = 4.5;
+  ctx.strokeStyle = "#0F0F0F";
+  ctx.stroke();
+  ctx.restore();
+}
+
 /**
- * High-Resolution 1920x1080 16:9 Slide Renderer (JPEG 85% compression matching SlideBot-AI 2.0).
- * Supports custom/LCCP logos, uploaded Master Template backgrounds, lesson illustrations,
- * per-page image/table materials, and Kat's 4 color-coded integration cards.
+ * High-Resolution 1920x1080 16:9 Playful Illustrated Slide Renderer
+ * Adapted directly from Colorful_Playful_Illustrated_Creativity_Children_Presentation.zip:
+ * Rainbow Cover (1.jpg), Starburst Banner (2.jpg), Centered Story (4.jpg),
+ * 2x2 Numbered Doodle Cards (7.jpg), 2x2 Activity Grid (10.jpg), and 3-Column Pill Tabs (14.jpg).
  */
 async function renderHighResCanvasSlide(
   designPage: SlideBotDesignPage,
@@ -1396,7 +1718,15 @@ async function renderHighResCanvasSlide(
   const scheme = getEffectiveColorScheme(settings);
   const font =
     SLIDEBOT_FONT_SCHEMES[settings.fontSchemeId] ||
-    SLIDEBOT_FONT_SCHEMES.classroom;
+    SLIDEBOT_FONT_SCHEMES.playful;
+
+  const badgeColors = [
+    scheme.primary,
+    scheme.secondary,
+    scheme.accent,
+    scheme.primary,
+  ];
+  const inkColor = "#0F0F0F";
 
   // 1. Canvas Background (or Master Template Reference Background wash)
   ctx.fillStyle = scheme.background;
@@ -1412,335 +1742,594 @@ async function renderHighResCanvasSlide(
     }
   }
 
-  // Subtle decorative ambient corner shapes
-  ctx.save();
-  ctx.globalAlpha = 0.08;
-  ctx.fillStyle = scheme.primary;
-  ctx.beginPath();
-  ctx.arc(1840, 1020, 260, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = scheme.secondary;
-  ctx.beginPath();
-  ctx.arc(80, 1040, 180, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
+  const imageMaterial = materials.find((m) => m.type === "image" && m.dataUri);
+  const tableMaterial = materials.find((m) => m.type === "table" && m.tableText);
+  const isFilipinoSlide =
+    /\b(pabalat|layunin|pagganyak|kuwento|gawain|tanong|aralin|paglalahat)\b/i.test(
+      designPage.theme
+    );
 
-  // Top Accent Bar
-  ctx.fillStyle = scheme.primary;
-  ctx.fillRect(0, 0, 1920, 22);
+  // 2. Layout Rendering (6 Playful Illustrated Layouts — Zero Plain Bullet Slides!)
+  if (designPage.layoutKind === "cover") {
+    // Corner Starbursts, Squiggle & Dots matching 1.jpg!
+    drawStarburst(ctx, 56, 260, 128, 54, 9, scheme.primary, 0.2);
+    drawStarburst(ctx, 450, 20, 105, 42, 7, scheme.secondary, -0.4);
+    drawStarburst(ctx, 1340, 12, 118, 46, 8, scheme.primary, 0.15);
+    drawStarburst(ctx, 1850, 135, 136, 56, 8, scheme.accent, -0.2);
+    drawSquiggleRibbon(ctx, 1380, 210, scheme.accent, scheme.primary);
+    drawDoodleDot(ctx, 356, 272, 26, scheme.secondary);
+    drawDoodleDot(ctx, 1832, 378, 28, scheme.secondary);
 
-  // 2. Logo Placement (Custom Logo or Official LCCP Crest)
+    // Playful Kid Characters in bottom-left & bottom-right corners!
+    drawPlayfulCharacterEmblem(ctx, 215, 790, 125, scheme.primary, 0);
+    drawPlayfulCharacterEmblem(ctx, 1705, 790, 125, scheme.secondary, 1);
+
+    // Bottom Rainbow Arc matching 1.jpg!
+    drawRainbowArc(ctx, 960, 1085, 295, [
+      scheme.accent,
+      scheme.primary,
+      scheme.secondary,
+    ]);
+
+    // Centered Yellow Pill Badge ("Creative" / Subject Theme)
+    ctx.font = `900 38px ${font.titleFont}`;
+    const pillLabel = designPage.theme;
+    const pillW = Math.min(760, Math.max(360, ctx.measureText(pillLabel).width + 110));
+    const pillX = (1920 - pillW) / 2;
+    const pillY = 235;
+    ctx.fillStyle = scheme.primary;
+    drawRoundedRect(ctx, pillX, pillY, pillW, 96, 48);
+    ctx.fill();
+    ctx.lineWidth = 4.5;
+    ctx.strokeStyle = inkColor;
+    ctx.stroke();
+
+    ctx.fillStyle = inkColor;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(pillLabel, 960, pillY + 50);
+
+    // Big Bold Centered Lesson Title
+    const upperTitle = designPage.title.toUpperCase();
+    const titleFontSize = upperTitle.length > 34 ? 66 : 82;
+    ctx.font = `900 ${titleFontSize}px ${font.titleFont}`;
+    ctx.fillStyle = inkColor;
+    ctx.textBaseline = "top";
+    const titleLines = wrapCanvasLines(ctx, upperTitle, 1440).slice(0, 2);
+    let ty = 372;
+    for (const line of titleLines) {
+      ctx.fillText(line, 960, ty);
+      ty += titleFontSize + 18;
+    }
+
+    // Playful Yellow Double-Underline matching 1.jpg!
+    drawDoubleUnderline(ctx, 960, ty + 12, 620, scheme.primary);
+
+    // Concise Subject & Grade Subtitle Pill
+    const subText = designPage.bullets.slice(0, 2).join("  •  ");
+    if (subText) {
+      ctx.font = `700 31px ${font.bodyFont}`;
+      ctx.fillStyle = scheme.textSecondary;
+      ctx.fillText(subText, 960, ty + 78);
+    }
+    ctx.textAlign = "left";
+  } else if (tableMaterial?.tableText) {
+    // Embedded Data Table Material with Playful Ink Borders
+    ctx.fillStyle = inkColor;
+    ctx.font = `900 56px ${font.titleFont}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.fillText(designPage.title.toUpperCase(), 960, 80);
+    ctx.textAlign = "left";
+
+    const contentTop = 200;
+    const contentHeight = 760;
+    const rows = tableMaterial.tableText
+      .split("\n")
+      .map((r) => r.trim())
+      .filter(Boolean)
+      .slice(0, 7)
+      .map((r) =>
+        r.includes("\t")
+          ? r.split("\t")
+          : r.includes("|")
+          ? r
+              .split("|")
+              .map((c) => c.trim())
+              .filter(Boolean)
+          : r.split(",").map((c) => c.trim())
+      );
+
+    const cols = Math.max(1, ...rows.map((r) => r.length));
+    const colW = Math.floor(1680 / cols);
+    const rowH = Math.min(104, Math.floor(contentHeight / Math.max(1, rows.length)));
+
+    rows.forEach((r, rIdx) => {
+      const ry = contentTop + rIdx * rowH;
+      ctx.fillStyle =
+        rIdx === 0
+          ? scheme.primary
+          : rIdx % 2 === 1
+          ? "#FFFFFF"
+          : scheme.cardBg;
+      ctx.fillRect(120, ry, 1680, rowH);
+      ctx.strokeStyle = inkColor;
+      ctx.lineWidth = 3.5;
+      ctx.strokeRect(120, ry, 1680, rowH);
+
+      r.forEach((cell, cIdx) => {
+        ctx.fillStyle = inkColor;
+        ctx.font = `${rIdx === 0 ? "900" : "600"} 27px ${font.bodyFont}`;
+        ctx.textBaseline = "middle";
+        ctx.fillText(
+          cleanLine(cell, 45),
+          120 + cIdx * colW + 24,
+          ry + rowH / 2
+        );
+      });
+    });
+  } else if (
+    designPage.layoutKind === "split-visual" ||
+    Boolean(imageMaterial?.dataUri)
+  ) {
+    // Framed Split Story / Warm-Up Slide (+ Starburst Badge on Visual Frame!)
+    drawDoodleDot(ctx, 76, 110, 20, scheme.secondary);
+    ctx.fillStyle = inkColor;
+    ctx.font = `900 54px ${font.titleFont}`;
+    ctx.textBaseline = "top";
+    const tLines = wrapCanvasLines(ctx, designPage.title.toUpperCase(), 1540).slice(0, 2);
+    let ty = 74;
+    for (const tl of tLines) {
+      ctx.fillText(tl, 120, ty);
+      ty += 64;
+    }
+
+    const contentTop = Math.max(220, ty + 24);
+    const contentH = 1080 - contentTop - 96;
+
+    // Left Ice-Blue Comic-Outlined Card
+    ctx.fillStyle = scheme.cardBg;
+    ctx.strokeStyle = inkColor;
+    ctx.lineWidth = 4.5;
+    drawRoundedRect(ctx, 110, contentTop, 820, contentH, 38);
+    ctx.fill();
+    ctx.stroke();
+
+    // Protruding top-left theme pill on left card
+    drawProtrudingPillTab(
+      ctx,
+      110,
+      contentTop - 32,
+      Math.min(460, Math.max(260, designPage.theme.length * 22)),
+      70,
+      scheme.secondary,
+      cleanLine(designPage.theme, 22),
+      font.titleFont
+    );
+
+    const pts = expandBulletsForCards(designPage.bullets, 4);
+    let by = contentTop + 68;
+    pts.forEach((pt, idx) => {
+      const cColor = badgeColors[idx % badgeColors.length];
+      ctx.beginPath();
+      ctx.arc(176, by + 24, 26, 0, Math.PI * 2);
+      ctx.fillStyle = cColor;
+      ctx.fill();
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = inkColor;
+      ctx.stroke();
+
+      ctx.fillStyle = inkColor;
+      ctx.font = `900 26px ${font.titleFont}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(String(idx + 1), 176, by + 25);
+      ctx.textAlign = "left";
+
+      ctx.fillStyle = inkColor;
+      ctx.font = `600 29px ${font.bodyFont}`;
+      ctx.textBaseline = "top";
+      const wrapped = wrapCanvasLines(ctx, pt, 665).slice(0, 3);
+      for (const wl of wrapped) {
+        ctx.fillText(wl, 224, by + 4);
+        by += 39;
+      }
+      by += 26;
+    });
+
+    // Right Framed Visual Box (with FLUX.1-schnell image or Illustrated Highlight Card)
+    const rx = 980;
+    const rw = 830;
+    ctx.fillStyle = "#FFFFFF";
+    ctx.strokeStyle = inkColor;
+    ctx.lineWidth = 5;
+    drawRoundedRect(ctx, rx, contentTop, rw, contentH, 38);
+    ctx.fill();
+    ctx.stroke();
+
+    const visualUri = imageMaterial?.dataUri || planIllustrationUri;
+    const visualImg = visualUri ? await loadBrowserImage(visualUri) : null;
+    if (visualImg) {
+      const pad = 26;
+      const boxW = rw - pad * 2;
+      const boxH = contentH - pad * 2;
+      const imgRatio = visualImg.width / Math.max(1, visualImg.height);
+      const boxRatio = boxW / boxH;
+      let dw = boxW;
+      let dh = boxH;
+      if (imgRatio > boxRatio) dh = boxW / imgRatio;
+      else dw = boxH * imgRatio;
+      const dx = rx + pad + (boxW - dw) / 2;
+      const dy = contentTop + pad + (boxH - dh) / 2;
+
+      ctx.save();
+      drawRoundedRect(ctx, dx, dy, dw, dh, 24);
+      ctx.clip();
+      ctx.drawImage(visualImg, dx, dy, dw, dh);
+      ctx.restore();
+    } else {
+      // Cheerful illustrated scene card when generating offline before Flux resolves
+      drawPlayfulCharacterEmblem(
+        ctx,
+        rx + rw / 2,
+        contentTop + contentH * 0.42,
+        118,
+        scheme.primary,
+        designPage.page
+      );
+      ctx.fillStyle = inkColor;
+      ctx.font = `900 34px ${font.titleFont}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      const capLines = wrapCanvasLines(
+        ctx,
+        designPage.title,
+        rw - 120
+      ).slice(0, 2);
+      let cy = contentTop + contentH * 0.68;
+      for (const cl of capLines) {
+        ctx.fillText(cl, rx + rw / 2, cy);
+        cy += 44;
+      }
+      ctx.textAlign = "left";
+    }
+
+    // Golden Starburst Corner Accent overlapping top-right of visual frame (matching 2.jpg)!
+    drawStarburst(ctx, rx + rw - 24, contentTop + 18, 86, 36, 10, scheme.primary, 0.1);
+  } else if (designPage.layoutKind === "numbered-grid") {
+    // 2x2 Numbered Doodle Cards Layout matching 7.jpg!
+    ctx.fillStyle = inkColor;
+    ctx.font = `900 62px ${font.titleFont}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    const hLines = wrapCanvasLines(ctx, designPage.title.toUpperCase(), 1560).slice(0, 2);
+    let hy = 88;
+    for (const hl of hLines) {
+      ctx.fillText(hl, 960, hy);
+      hy += 72;
+    }
+    ctx.textAlign = "left";
+
+    const cards = expandBulletsForCards(designPage.bullets, 4);
+    const gridTop = Math.max(268, hy + 36);
+    const cardW = 670;
+    const cardH = 292;
+    const colPositions = [265, 1115];
+    const rowPositions = [gridTop, gridTop + cardH + 58];
+
+    cards.forEach((text, idx) => {
+      const col = idx % 2;
+      const row = Math.floor(idx / 2);
+      const cx = colPositions[col];
+      const cy = rowPositions[row];
+
+      // Soft ice-blue rounded box with bold black comic border
+      ctx.fillStyle = scheme.cardBg;
+      ctx.strokeStyle = inkColor;
+      ctx.lineWidth = 4.5;
+      drawRoundedRect(ctx, cx, cy, cardW, cardH, 42);
+      ctx.fill();
+      ctx.stroke();
+
+      // Overlapping Big Colored Circle Badge on Left Edge (1, 2, 3, 4) matching 7.jpg!
+      const circleR = 72;
+      const badgeX = cx - 22;
+      const badgeY = cy + cardH / 2;
+      ctx.beginPath();
+      ctx.arc(badgeX, badgeY, circleR, 0, Math.PI * 2);
+      ctx.fillStyle = badgeColors[idx % badgeColors.length];
+      ctx.fill();
+      ctx.lineWidth = 4.5;
+      ctx.strokeStyle = inkColor;
+      ctx.stroke();
+
+      ctx.fillStyle = inkColor;
+      ctx.font = `900 68px ${font.titleFont}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(String(idx + 1), badgeX, badgeY + 4);
+      ctx.textAlign = "left";
+
+      // Crisp readable card text
+      ctx.fillStyle = inkColor;
+      ctx.font = `500 29px ${font.bodyFont}`;
+      ctx.textBaseline = "top";
+      const lines = wrapCanvasLines(ctx, text, cardW - 120).slice(0, 5);
+      const blockH = lines.length * 40;
+      let ty = cy + Math.max(32, (cardH - blockH) / 2);
+      for (const l of lines) {
+        ctx.fillText(l, cx + 78, ty);
+        ty += 40;
+      }
+    });
+  } else if (designPage.layoutKind === "three-columns") {
+    // 3-Column Protruding Pill-Tab Cards Layout matching 14.jpg!
+    ctx.fillStyle = inkColor;
+    ctx.font = `900 54px ${font.titleFont}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    const hLines = wrapCanvasLines(ctx, designPage.title.toUpperCase(), 1580).slice(0, 1);
+    ctx.fillText(hLines[0] || designPage.title.toUpperCase(), 960, 62);
+    ctx.textAlign = "left";
+
+    const rawCols = expandBulletsForCards(designPage.bullets, 3);
+    const cols =
+      rawCols.length >= 3
+        ? rawCols.slice(0, 3)
+        : [...rawCols, ...designPage.bullets].slice(0, Math.max(1, rawCols.length));
+
+    const tabLabels = isFilipinoSlide
+      ? ["UNA", "IKALAWA", "IKATLO"]
+      : ["FIRST", "SECOND", "THIRD"];
+    const tabColors = [scheme.secondary, scheme.accent, scheme.primary];
+
+    const colCount = Math.min(3, Math.max(1, cols.length));
+    const cardW = colCount === 3 ? 506 : colCount === 2 ? 740 : 1200;
+    const gap = 66;
+    const totalW = colCount * cardW + (colCount - 1) * gap;
+    const startX = (1920 - totalW) / 2;
+    const cardY = 205;
+    const cardH = 745;
+
+    cols.slice(0, colCount).forEach((text, idx) => {
+      const cx = startX + idx * (cardW + gap);
+
+      // Tall ice-blue rounded column card with bold black border
+      ctx.fillStyle = scheme.cardBg;
+      ctx.strokeStyle = inkColor;
+      ctx.lineWidth = 4.5;
+      drawRoundedRect(ctx, cx, cardY, cardW, cardH, 46);
+      ctx.fill();
+      ctx.stroke();
+
+      // Protruding Colored Pill Tab at Top-Left matching 14.jpg!
+      drawProtrudingPillTab(
+        ctx,
+        cx - 10,
+        cardY - 26,
+        Math.min(cardW * 0.64, 310),
+        84,
+        tabColors[idx % tabColors.length],
+        tabLabels[idx] || `PART ${idx + 1}`,
+        font.titleFont
+      );
+
+      // Column body text
+      ctx.fillStyle = inkColor;
+      ctx.font = `500 31px ${font.bodyFont}`;
+      ctx.textBaseline = "top";
+      const lines = wrapCanvasLines(ctx, text, cardW - 96).slice(0, 11);
+      let ty = cardY + 98;
+      for (const l of lines) {
+        ctx.fillText(l, cx + 48, ty);
+        ty += 46;
+      }
+    });
+  } else if (designPage.layoutKind === "centered-story") {
+    // Centered Story / Concept Slide with Playful Bottom Doodles matching 4.jpg!
+    ctx.fillStyle = inkColor;
+    ctx.font = `900 68px ${font.titleFont}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    const tLines = wrapCanvasLines(ctx, designPage.title.toUpperCase(), 1480).slice(0, 2);
+    let ty = 135;
+    for (const tl of tLines) {
+      ctx.fillText(tl, 960, ty);
+      ty += 80;
+    }
+
+    const paragraph = designPage.bullets.join("  ");
+    ctx.fillStyle = inkColor;
+    ctx.font = `500 36px ${font.bodyFont}`;
+    const pLines = wrapCanvasLines(ctx, paragraph, 1280).slice(0, 7);
+    let py = Math.max(330, ty + 48);
+    for (const pl of pLines) {
+      ctx.fillText(pl, 960, py);
+      py += 58;
+    }
+    ctx.textAlign = "left";
+
+    // Decorative Bottom Doodles matching 4.jpg!
+    drawDoodleDot(ctx, 84, 650, 28, scheme.secondary);
+    drawStarburst(ctx, 74, 920, 148, 58, 8, scheme.accent, 0.15);
+    drawSquiggleRibbon(ctx, 305, 740, scheme.accent, scheme.primary);
+    drawStarburst(ctx, 560, 1020, 140, 56, 9, scheme.primary, -0.2);
+    drawStarburst(ctx, 1480, 1010, 132, 52, 8, scheme.secondary, 0.3);
+    drawDoodleDot(ctx, 1562, 770, 28, scheme.secondary);
+    drawStarburst(ctx, 1865, 735, 146, 58, 9, scheme.primary, -0.1);
+  } else if (designPage.layoutKind === "activity-grid") {
+    // 2x2 Illustrated Classroom Activity Grid matching 10.jpg!
+    ctx.fillStyle = inkColor;
+    ctx.font = `900 64px ${font.titleFont}`;
+    ctx.textBaseline = "top";
+    const hLines = wrapCanvasLines(ctx, designPage.title.toUpperCase(), 1560).slice(0, 1);
+    ctx.fillText(hLines[0] || designPage.title.toUpperCase(), 130, 96);
+
+    const tasks = expandBulletsForCards(designPage.bullets, 4);
+    const subLabels = isFilipinoSlide
+      ? ["GAWAIN 1", "GAWAIN 2", "GAWAIN 3", "GAWAIN 4"]
+      : ["STEP 1", "STEP 2", "STEP 3", "STEP 4"];
+
+    const colPositions = [135, 1020];
+    const rowPositions = [275, 655];
+
+    tasks.forEach((task, idx) => {
+      const col = idx % 2;
+      const row = Math.floor(idx / 2);
+      const bx = colPositions[col];
+      const by = rowPositions[row];
+
+      // Playful Cartoon Kid Emblem on the left matching 10.jpg!
+      drawPlayfulCharacterEmblem(
+        ctx,
+        bx + 92,
+        by + 118,
+        88,
+        badgeColors[idx % badgeColors.length],
+        idx
+      );
+
+      // Bold Playful Subheading + Activity Prompt on the right
+      ctx.fillStyle = inkColor;
+      ctx.font = `900 36px ${font.titleFont}`;
+      ctx.textBaseline = "top";
+      ctx.fillText(subLabels[idx] || `ITEM ${idx + 1}`, bx + 215, by + 12);
+
+      ctx.font = `500 28px ${font.bodyFont}`;
+      const lines = wrapCanvasLines(ctx, task, 560).slice(0, 5);
+      let ly = by + 68;
+      for (const l of lines) {
+        ctx.fillText(l, bx + 215, ly);
+        ly += 39;
+      }
+    });
+  } else if (
+    designPage.layoutKind === "integration-matrix" &&
+    designPage.integrations &&
+    designPage.integrations.length > 0
+  ) {
+    ctx.fillStyle = inkColor;
+    ctx.font = `900 54px ${font.titleFont}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.fillText(designPage.title.toUpperCase(), 960, 74);
+    ctx.textAlign = "left";
+
+    const matrixTop = 200;
+    const cardW = 820;
+    const cardH = 350;
+    designPage.integrations.slice(0, 4).forEach((item, idx) => {
+      const col = idx % 2;
+      const row = Math.floor(idx / 2);
+      const cx = 120 + col * (cardW + 40);
+      const cy = matrixTop + row * (cardH + 34);
+
+      ctx.fillStyle = item.bgColor;
+      ctx.strokeStyle = inkColor;
+      ctx.lineWidth = 4.5;
+      drawRoundedRect(ctx, cx, cy, cardW, cardH, 32);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = inkColor;
+      ctx.font = `900 32px ${font.titleFont}`;
+      ctx.textBaseline = "top";
+      ctx.fillText(item.label, cx + 36, cy + 28);
+
+      ctx.font = `500 27px ${font.bodyFont}`;
+      const ilines = wrapCanvasLines(ctx, item.text, cardW - 72).slice(0, 5);
+      let iy = cy + 82;
+      for (const il of ilines) {
+        ctx.fillText(il, cx + 36, iy);
+        iy += 38;
+      }
+    });
+  } else {
+    // Starburst Wrap-Up & Assignment Giant Outlined Banner matching 2.jpg!
+    const boxX = 240;
+    const boxY = 195;
+    const boxW = 1440;
+    const boxH = 690;
+
+    ctx.fillStyle = scheme.cardBg;
+    ctx.strokeStyle = inkColor;
+    ctx.lineWidth = 5;
+    drawRoundedRect(ctx, boxX, boxY, boxW, boxH, 52);
+    ctx.fill();
+    ctx.stroke();
+
+    // Cheerful Cartoon Kid standing beside left edge of banner matching 2.jpg!
+    drawPlayfulCharacterEmblem(ctx, boxX - 18, boxY + boxH * 0.54, 132, scheme.accent, 2);
+
+    // Big Golden Starburst overlapping Top-Right Corner of Banner matching 2.jpg!
+    drawStarburst(ctx, boxX + boxW - 22, boxY + 26, 155, 62, 10, scheme.primary, 0.12);
+
+    // Bold Playful Headline inside Banner
+    ctx.fillStyle = inkColor;
+    ctx.font = `900 58px ${font.titleFont}`;
+    ctx.textBaseline = "top";
+    const bTitleLines = wrapCanvasLines(
+      ctx,
+      designPage.title.toUpperCase(),
+      boxW - 320
+    ).slice(0, 2);
+    let ty = boxY + 58;
+    for (const tl of bTitleLines) {
+      ctx.fillText(tl, boxX + 150, ty);
+      ty += 68;
+    }
+
+    // Wrap-Up & Assignment Items inside Banner
+    let iy = ty + 28;
+    designPage.bullets.slice(0, 4).forEach((item, idx) => {
+      ctx.beginPath();
+      ctx.arc(boxX + 178, iy + 22, 22, 0, Math.PI * 2);
+      ctx.fillStyle = badgeColors[idx % badgeColors.length];
+      ctx.fill();
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = inkColor;
+      ctx.stroke();
+
+      ctx.fillStyle = inkColor;
+      ctx.font = `600 31px ${font.bodyFont}`;
+      ctx.textBaseline = "top";
+      const lines = wrapCanvasLines(ctx, item, boxW - 285).slice(0, 3);
+      for (const l of lines) {
+        ctx.fillText(l, boxX + 220, iy + 4);
+        iy += 42;
+      }
+      iy += 20;
+    });
+  }
+
+  // 3. Optional School Crest / Logo (Subtle Corner Badge)
   if (settings.logoPosition !== "none") {
     const logoSrc =
       settings.logoDataUri || `data:image/png;base64,${LCCP_CREST_BASE64}`;
     const logoImg = await loadBrowserImage(logoSrc);
     if (logoImg) {
-      const lw = designPage.layoutKind === "cover" ? 136 : 92;
-      const lh = lw;
-      let lx = 1920 - lw - 68;
-      let ly = 54;
+      const lw = 84;
+      const lh = 84;
+      let lx = 1920 - lw - 44;
+      let ly = 36;
       if (settings.logoPosition === "top-left") {
-        lx = 68;
-        ly = 48;
+        lx = 44;
+        ly = 36;
       } else if (settings.logoPosition === "bottom-right") {
-        lx = 1920 - lw - 68;
-        ly = 1080 - lh - 48;
+        lx = 1920 - lw - 44;
+        ly = 1080 - lh - 36;
       } else if (settings.logoPosition === "bottom-left") {
-        lx = 68;
-        ly = 1080 - lh - 48;
+        lx = 44;
+        ly = 1080 - lh - 36;
       }
       ctx.drawImage(logoImg, lx, ly, lw, lh);
     }
   }
 
-  const imageMaterial = materials.find((m) => m.type === "image" && m.dataUri);
-  const tableMaterial = materials.find((m) => m.type === "table" && m.tableText);
-
-  // 3. Layout Rendering
-  if (designPage.layoutKind === "cover") {
-    // Cover Pill Badge
-    ctx.font = `bold 28px ${font.bodyFont}`;
-    const badgeW = Math.min(800, ctx.measureText(designPage.theme).width + 72);
-    ctx.fillStyle = scheme.primary;
-    drawRoundedRect(ctx, 120, 210, badgeW, 64, 32);
-    ctx.fill();
-    ctx.fillStyle = "#FFFFFF";
-    ctx.textBaseline = "middle";
-    ctx.fillText(designPage.theme, 156, 242);
-
-    // Main Lesson Title
-    ctx.fillStyle = scheme.textPrimary;
-    ctx.font = `bold 72px ${font.titleFont}`;
-    ctx.textBaseline = "top";
-    const titleLines = wrapCanvasLines(ctx, designPage.title, 1520).slice(0, 3);
-    let ty = 315;
-    for (const line of titleLines) {
-      ctx.fillText(line, 120, ty);
-      ty += 88;
-    }
-
-    // Secondary Accent Bar
-    ctx.fillStyle = scheme.secondary;
-    drawRoundedRect(ctx, 120, ty + 24, 280, 12, 6);
-    ctx.fill();
-
-    // Cover Metadata Card
-    const metaY = ty + 72;
-    ctx.fillStyle = scheme.cardBg;
-    ctx.strokeStyle = `${scheme.primary}35`;
-    ctx.lineWidth = 3;
-    drawRoundedRect(ctx, 120, metaY, 1220, 250, 26);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.font = `600 32px ${font.bodyFont}`;
+  // 4. Page Number Control
+  if (settings.pageNumberPosition !== "none" && designPage.layoutKind !== "cover") {
     ctx.fillStyle = scheme.textSecondary;
-    let my = metaY + 38;
-    for (const b of designPage.bullets.slice(0, 4)) {
-      ctx.fillText(b, 160, my);
-      my += 48;
-    }
-  } else {
-    // Content Slide Header
-    const headerLeft = settings.logoPosition === "top-left" ? 185 : 96;
-    ctx.font = `bold 24px ${font.bodyFont}`;
-    const pillW = Math.min(640, ctx.measureText(designPage.theme).width + 56);
-    ctx.fillStyle = scheme.primary;
-    drawRoundedRect(ctx, headerLeft, 56, pillW, 50, 25);
-    ctx.fill();
-    ctx.fillStyle = "#FFFFFF";
-    ctx.textBaseline = "middle";
-    ctx.fillText(designPage.theme, headerLeft + 28, 81);
-
-    ctx.fillStyle = scheme.textPrimary;
-    ctx.font = `bold 48px ${font.titleFont}`;
-    ctx.textBaseline = "top";
-    const maxTitleW = settings.logoPosition === "top-right" ? 1560 : 1700;
-    const hLines = wrapCanvasLines(ctx, designPage.title, maxTitleW).slice(0, 2);
-    let hy = 124;
-    for (const hl of hLines) {
-      ctx.fillText(hl, headerLeft, hy);
-      hy += 56;
-    }
-
-    const contentTop = Math.max(248, hy + 22);
-    const contentHeight = 1080 - contentTop - 88;
-
-    const visualUri =
-      imageMaterial?.dataUri ||
-      (designPage.layoutKind === "split-visual" ? planIllustrationUri : undefined);
-    const visualImg = visualUri ? await loadBrowserImage(visualUri) : null;
-
-    if (visualImg) {
-      // Split Two-Column Layout (Bullets Left + Framed Visual Right)
-      ctx.fillStyle = scheme.cardBg;
-      ctx.strokeStyle = `${scheme.primary}40`;
-      ctx.lineWidth = 3;
-      drawRoundedRect(ctx, 96, contentTop, 830, contentHeight, 28);
-      ctx.fill();
-      ctx.stroke();
-
-      let by = contentTop + 44;
-      designPage.bullets.slice(0, 5).forEach((b, idx) => {
-        ctx.fillStyle = scheme.primary;
-        ctx.beginPath();
-        ctx.arc(148, by + 20, 20, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "#FFFFFF";
-        ctx.font = `bold 22px ${font.bodyFont}`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(String(idx + 1), 148, by + 21);
-        ctx.textAlign = "left";
-
-        ctx.fillStyle = scheme.textPrimary;
-        ctx.font = `500 30px ${font.bodyFont}`;
-        ctx.textBaseline = "top";
-        const wrapped = wrapCanvasLines(ctx, b, 700).slice(0, 3);
-        for (const wl of wrapped) {
-          ctx.fillText(wl, 188, by);
-          by += 40;
-        }
-        by += 26;
-      });
-
-      // Right Visual Card
-      ctx.fillStyle = scheme.cardBg;
-      ctx.strokeStyle = scheme.primary;
-      ctx.lineWidth = 4;
-      drawRoundedRect(ctx, 964, contentTop, 860, contentHeight, 28);
-      ctx.fill();
-      ctx.stroke();
-
-      const pad = 24;
-      const boxW = 860 - pad * 2;
-      const boxH = contentHeight - pad * 2;
-      const imgRatio = visualImg.width / Math.max(1, visualImg.height);
-      const boxRatio = boxW / boxH;
-      let dw = boxW;
-      let dh = boxH;
-      if (imgRatio > boxRatio) {
-        dh = boxW / imgRatio;
-      } else {
-        dw = boxH * imgRatio;
-      }
-      const dx = 964 + pad + (boxW - dw) / 2;
-      const dy = contentTop + pad + (boxH - dh) / 2;
-      ctx.drawImage(visualImg, dx, dy, dw, dh);
-    } else if (
-      designPage.layoutKind === "integration-matrix" &&
-      designPage.integrations &&
-      designPage.integrations.length > 0
-    ) {
-      let matrixTop = contentTop;
-      if (designPage.bullets[0] && !designPage.bullets[0].includes("Laudato Si:")) {
-        ctx.fillStyle = scheme.cardBg;
-        ctx.strokeStyle = `${scheme.primary}45`;
-        ctx.lineWidth = 3;
-        drawRoundedRect(ctx, 96, matrixTop, 1728, 120, 22);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = scheme.textPrimary;
-        ctx.font = `italic 600 29px ${font.bodyFont}`;
-        ctx.textBaseline = "top";
-        const vLines = wrapCanvasLines(ctx, designPage.bullets[0], 1640).slice(0, 2);
-        let vy = matrixTop + 26;
-        for (const vl of vLines) {
-          ctx.fillText(vl, 136, vy);
-          vy += 36;
-        }
-        matrixTop += 144;
-      }
-
-      const cardW = 846;
-      const cardH = Math.floor((1080 - matrixTop - 96 - 28) / 2);
-      designPage.integrations.slice(0, 4).forEach((item, idx) => {
-        const col = idx % 2;
-        const row = Math.floor(idx / 2);
-        const cx = 96 + col * (cardW + 36);
-        const cy = matrixTop + row * (cardH + 28);
-
-        ctx.fillStyle = item.bgColor;
-        ctx.strokeStyle = "#0F172A";
-        ctx.lineWidth = 2.5;
-        drawRoundedRect(ctx, cx, cy, cardW, cardH, 22);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = "#0F172A";
-        ctx.font = `bold 30px ${font.titleFont}`;
-        ctx.textBaseline = "top";
-        ctx.fillText(item.label, cx + 32, cy + 26);
-
-        ctx.font = `500 26px ${font.bodyFont}`;
-        const ilines = wrapCanvasLines(ctx, item.text, cardW - 64).slice(0, 4);
-        let iy = cy + 74;
-        for (const il of ilines) {
-          ctx.fillText(il, cx + 32, iy);
-          iy += 35;
-        }
-      });
-    } else if (tableMaterial?.tableText) {
-      // Embedded Table Material Slide (Ported from SlideBot-AI 2.0 Table Material Embedding)
-      const rows = tableMaterial.tableText
-        .split("\n")
-        .map((r) => r.trim())
-        .filter(Boolean)
-        .slice(0, 7)
-        .map((r) =>
-          r.includes("\t")
-            ? r.split("\t")
-            : r.includes("|")
-            ? r
-                .split("|")
-                .map((c) => c.trim())
-                .filter(Boolean)
-            : r.split(",").map((c) => c.trim())
-        );
-
-      const cols = Math.max(1, ...rows.map((r) => r.length));
-      const colW = Math.floor(1728 / cols);
-      const rowH = Math.min(96, Math.floor(contentHeight / Math.max(1, rows.length)));
-
-      rows.forEach((r, rIdx) => {
-        const ry = contentTop + rIdx * rowH;
-        ctx.fillStyle =
-          rIdx === 0
-            ? scheme.primary
-            : rIdx % 2 === 1
-            ? "#FFFFFF"
-            : `${scheme.primary}10`;
-        ctx.fillRect(96, ry, 1728, rowH);
-        ctx.strokeStyle = "#CBD5E1";
-        ctx.lineWidth = 2;
-        ctx.strokeRect(96, ry, 1728, rowH);
-
-        r.forEach((cell, cIdx) => {
-          ctx.fillStyle = rIdx === 0 ? "#FFFFFF" : scheme.textPrimary;
-          ctx.font = `${rIdx === 0 ? "bold" : "500"} 26px ${font.bodyFont}`;
-          ctx.textBaseline = "middle";
-          ctx.fillText(
-            cleanLine(cell, 45),
-            96 + cIdx * colW + 24,
-            ry + rowH / 2
-          );
-        });
-      });
-    } else {
-      // Structured Classroom Card List
-      const items = designPage.bullets.slice(0, 5);
-      const gap = 20;
-      const cardH = Math.min(
-        136,
-        Math.floor((contentHeight - gap * Math.max(0, items.length - 1)) / Math.max(1, items.length))
-      );
-
-      items.forEach((item, idx) => {
-        const cy = contentTop + idx * (cardH + gap);
-        ctx.fillStyle = scheme.cardBg;
-        ctx.strokeStyle = `${scheme.primary}38`;
-        ctx.lineWidth = 2.5;
-        drawRoundedRect(ctx, 96, cy, 1728, cardH, 20);
-        ctx.fill();
-        ctx.stroke();
-
-        // Left accent strip on each card
-        ctx.fillStyle = idx % 2 === 0 ? scheme.primary : scheme.secondary;
-        drawRoundedRect(ctx, 96, cy, 16, cardH, 8);
-        ctx.fill();
-
-        // Number circle
-        ctx.fillStyle = idx % 2 === 0 ? scheme.primary : scheme.secondary;
-        ctx.beginPath();
-        ctx.arc(162, cy + cardH / 2, 24, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "#FFFFFF";
-        ctx.font = `bold 24px ${font.bodyFont}`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(String(idx + 1), 162, cy + cardH / 2 + 1);
-        ctx.textAlign = "left";
-
-        ctx.fillStyle = scheme.textPrimary;
-        ctx.font = `500 31px ${font.bodyFont}`;
-        const lines = wrapCanvasLines(ctx, item, 1560).slice(0, 2);
-        if (lines.length === 1) {
-          ctx.textBaseline = "middle";
-          ctx.fillText(lines[0], 212, cy + cardH / 2);
-        } else {
-          ctx.textBaseline = "top";
-          ctx.fillText(lines[0], 212, cy + Math.max(16, (cardH - 74) / 2));
-          ctx.fillText(lines[1], 212, cy + Math.max(16, (cardH - 74) / 2) + 38);
-        }
-      });
-    }
-  }
-
-  // 4. Page Number Control (SlideBot-AI Layout Setting)
-  if (settings.pageNumberPosition !== "none") {
-    ctx.fillStyle = scheme.textSecondary;
-    ctx.font = `600 22px ${font.bodyFont}`;
+    ctx.font = `700 22px ${font.bodyFont}`;
     ctx.textBaseline = "bottom";
     const label = `${designPage.page} / ${totalSlides}`;
     if (settings.pageNumberPosition === "bottom-center") {
@@ -1757,13 +2346,12 @@ async function renderHighResCanvasSlide(
   }
 
   ctx.restore();
-  return canvas.toDataURL("image/jpeg", 0.88);
+  return canvas.toDataURL("image/jpeg", 0.9);
 }
 
 /**
- * Port of SlideBot-AI's `generate_ppt_image`:
- * Attempts multimodal Gemini 16:9 slide generation first (passing Master Template & Logo inline_data),
- * and seamlessly falls back to the High-Res 1920x1080 SlideBot Canvas Renderer if rate-limited or offline.
+ * Renders 16:9 slide previews via the Playful Illustrated Canvas Engine
+ * (or optional Gemini Multimodal Master Template cloner when both a custom key & template image are supplied).
  */
 export async function generateSlideBotSlideImage(
   designPage: SlideBotDesignPage,
@@ -1775,8 +2363,8 @@ export async function generateSlideBotSlideImage(
 ): Promise<SlideBotGeneratedSlide> {
   const apiKey = resolveApiKey(customApiKey);
 
-  // If user provided their own Gemini key (or Master Template image), attempt Gemini Multimodal Slide Image API first
-  if (customApiKey && customApiKey.trim().length > 10) {
+  // Only invoke Gemini Multimodal Slide Image API when user explicitly uploaded a Master Template AND supplied a custom key
+  if (settings.templateDataUri && customApiKey && customApiKey.trim().length > 10) {
     const parts: Array<Record<string, unknown>> = [
       {
         text: `${designPage.prompt}\n\nSTRICT RULES: 16:9 widescreen presentation slide. Title: "${designPage.title}". Points: ${designPage.bullets.join(" | ")}. High legibility, zero gibberish text.`,
@@ -1877,7 +2465,7 @@ Return ONLY valid JSON:
   "designConcept": "...",
   "prompt": "..."
 }
-Valid layoutKind values: "cover", "split-visual", "grid-cards", "steps-flow", "integration-matrix", "quiz-cards", "summary-card".
+Valid layoutKind values: "cover", "split-visual", "numbered-grid", "three-columns", "centered-story", "activity-grid", "starburst-banner", "integration-matrix".
 
 Current Slide ${designPage.page}:
 ${JSON.stringify({
@@ -1995,8 +2583,15 @@ export async function generateSlideBotEditablePptx(
   const scheme = getEffectiveColorScheme(settings);
   const font =
     SLIDEBOT_FONT_SCHEMES[settings.fontSchemeId] ||
-    SLIDEBOT_FONT_SCHEMES.classroom;
+    SLIDEBOT_FONT_SCHEMES.playful;
   const hex = (c: string) => c.replace("#", "");
+  const ink = "0F0F0F";
+  const badgePalette = [
+    hex(scheme.primary),
+    hex(scheme.secondary),
+    hex(scheme.accent),
+    hex(scheme.primary),
+  ];
 
   const pptx = new PptxGenJS();
   pptx.layout = "LAYOUT_WIDE";
@@ -2028,261 +2623,676 @@ export async function generateSlideBotEditablePptx(
       });
     }
 
-    // Top accent bar
-    slide.addShape(pptx.ShapeType.rect, {
-      x: 0,
-      y: 0,
-      w: 13.333,
-      h: 0.15,
-      fill: { color: hex(scheme.primary) },
-      line: { type: "none" },
-    });
+    const isFilipinoSlide =
+      /\b(pabalat|layunin|pagganyak|kuwento|gawain|tanong|aralin|paglalahat)\b/i.test(
+        dp.theme
+      );
 
-    // Logo
-    if (
-      settings.logoPosition !== "none" &&
-      /^data:image\/(png|jpeg|jpg);base64,/i.test(logoDataUri)
-    ) {
-      const size = dp.layoutKind === "cover" ? 1.1 : 0.72;
-      const lx = settings.logoPosition.includes("left") ? 0.55 : 13.333 - size - 0.55;
-      const ly = settings.logoPosition.includes("bottom") ? 7.5 - size - 0.35 : 0.35;
-      slide.addImage({ data: logoDataUri, x: lx, y: ly, w: size, h: size });
-    }
+    const mats = allMaterials[idx] || [];
+    const imgMat = mats.find(
+      (m) =>
+        m.type === "image" &&
+        m.dataUri &&
+        /^data:image\/(png|jpeg|jpg);base64,/i.test(m.dataUri)
+    );
+    const visualUri =
+      imgMat?.dataUri ||
+      (dp.layoutKind === "split-visual" &&
+      plan.generatedIllustrationUrl &&
+      /^data:image\/(png|jpeg|jpg);base64,/i.test(plan.generatedIllustrationUrl)
+        ? plan.generatedIllustrationUrl
+        : undefined);
 
     if (dp.layoutKind === "cover") {
-      slide.addShape(pptx.ShapeType.roundRect, {
-        x: 0.85,
-        y: 1.35,
-        w: 4.5,
-        h: 0.5,
+      // Corner Starbursts & Doodle Dots matching 1.jpg
+      slide.addShape(pptx.ShapeType.star8, {
+        x: 0.15,
+        y: 1.0,
+        w: 1.45,
+        h: 1.45,
         fill: { color: hex(scheme.primary) },
-        line: { type: "none" },
-        rectRadius: 0.25,
+        line: { color: ink, pt: 2.2 },
+      });
+      slide.addShape(pptx.ShapeType.star8, {
+        x: 11.75,
+        y: 0.35,
+        w: 1.4,
+        h: 1.4,
+        fill: { color: hex(scheme.accent) },
+        line: { color: ink, pt: 2.2 },
+      });
+      slide.addShape(pptx.ShapeType.ellipse, {
+        x: 2.15,
+        y: 1.65,
+        w: 0.36,
+        h: 0.36,
+        fill: { color: hex(scheme.secondary) },
+        line: { color: ink, pt: 2 },
+      });
+      slide.addShape(pptx.ShapeType.ellipse, {
+        x: 12.25,
+        y: 2.45,
+        w: 0.38,
+        h: 0.38,
+        fill: { color: hex(scheme.secondary) },
+        line: { color: ink, pt: 2 },
+      });
+
+      // Centered Yellow Pill Badge
+      slide.addShape(pptx.ShapeType.roundRect, {
+        x: 4.35,
+        y: 1.55,
+        w: 4.65,
+        h: 0.68,
+        fill: { color: hex(scheme.primary) },
+        line: { color: ink, pt: 2.2 },
+        rectRadius: 0.34,
       });
       slide.addText(dp.theme, {
-        x: 0.85,
-        y: 1.35,
-        w: 4.5,
-        h: 0.5,
-        fontFace: font.bodyFont,
-        fontSize: 16,
+        x: 4.35,
+        y: 1.55,
+        w: 4.65,
+        h: 0.68,
+        fontFace: font.titleFont,
+        fontSize: 20,
         bold: true,
-        color: "FFFFFF",
+        color: ink,
         align: "center",
         valign: "middle",
       });
 
-      slide.addText(dp.title, {
-        x: 0.85,
-        y: 2.05,
-        w: 10.4,
-        h: 2.1,
+      // Big Centered Uppercase Lesson Title
+      slide.addText(dp.title.toUpperCase(), {
+        x: 1.1,
+        y: 2.45,
+        w: 11.133,
+        h: 1.85,
         fontFace: font.titleFont,
-        fontSize: font.sizes.mainTitle,
+        fontSize: dp.title.length > 34 ? 38 : font.sizes.mainTitle,
         bold: true,
-        color: hex(scheme.textPrimary),
-        align: "left",
-        valign: "top",
+        color: ink,
+        align: "center",
+        valign: "middle",
       });
 
-      slide.addShape(pptx.ShapeType.rect, {
-        x: 0.85,
-        y: 4.3,
-        w: 2.2,
-        h: 0.09,
-        fill: { color: hex(scheme.secondary) },
+      // Double Yellow Underline Bars
+      slide.addShape(pptx.ShapeType.roundRect, {
+        x: 4.5,
+        y: 4.42,
+        w: 4.33,
+        h: 0.12,
+        fill: { color: hex(scheme.primary) },
         line: { type: "none" },
+        rectRadius: 0.06,
+      });
+      slide.addShape(pptx.ShapeType.roundRect, {
+        x: 5.2,
+        y: 4.62,
+        w: 2.4,
+        h: 0.09,
+        fill: { color: hex(scheme.primary) },
+        line: { type: "none" },
+        rectRadius: 0.05,
       });
 
-      slide.addText(
-        dp.bullets.map((b) => ({
-          text: b,
-          options: { breakLine: true, paraSpaceAfter: 8 },
-        })),
-        {
-          x: 0.85,
-          y: 4.6,
-          w: 10.5,
-          h: 2.2,
+      // Concise Subject & Grade Subtitle
+      const coverSub = dp.bullets.slice(0, 2).join("  •  ");
+      if (coverSub) {
+        slide.addText(coverSub, {
+          x: 1.5,
+          y: 4.88,
+          w: 10.333,
+          h: 0.6,
           fontFace: font.bodyFont,
-          fontSize: 20,
+          fontSize: 19,
+          bold: true,
           color: hex(scheme.textSecondary),
-          align: "left",
-          valign: "top",
+          align: "center",
+          valign: "middle",
+        });
+      }
+
+      // Bottom Rainbow Semicircle Bands matching 1.jpg
+      [hex(scheme.accent), hex(scheme.primary), hex(scheme.secondary)].forEach(
+        (bandColor, bIdx) => {
+          const w = 3.8 - bIdx * 0.65;
+          const h = 1.85 - bIdx * 0.32;
+          slide.addShape(pptx.ShapeType.pie, {
+            x: (13.333 - w) / 2,
+            y: 7.5 - h / 2,
+            w,
+            h,
+            fill: { color: bandColor },
+            line: { color: ink, pt: 2.2 },
+          });
         }
       );
-    } else {
-      const headerX = settings.logoPosition === "top-left" ? 1.45 : 0.7;
+    } else if (dp.layoutKind === "split-visual" || Boolean(visualUri)) {
+      slide.addText(dp.title.toUpperCase(), {
+        x: 0.75,
+        y: 0.45,
+        w: 11.4,
+        h: 0.9,
+        fontFace: font.titleFont,
+        fontSize: font.sizes.pageTitle,
+        bold: true,
+        color: ink,
+        align: "left",
+        valign: "middle",
+      });
+
+      // Left Comic-Outlined Story/Warm-Up Card
       slide.addShape(pptx.ShapeType.roundRect, {
-        x: headerX,
-        y: 0.42,
-        w: 3.9,
-        h: 0.44,
-        fill: { color: hex(scheme.primary) },
-        line: { type: "none" },
+        x: 0.75,
+        y: 1.65,
+        w: 5.75,
+        h: 5.15,
+        fill: { color: hex(scheme.cardBg) },
+        line: { color: ink, pt: 2.2 },
         rectRadius: 0.22,
       });
-      slide.addText(dp.theme, {
-        x: headerX,
-        y: 0.42,
-        w: 3.9,
-        h: 0.44,
-        fontFace: font.bodyFont,
-        fontSize: 15,
+      slide.addShape(pptx.ShapeType.homePlate, {
+        x: 0.75,
+        y: 1.42,
+        w: 2.9,
+        h: 0.5,
+        fill: { color: hex(scheme.secondary) },
+        line: { color: ink, pt: 2 },
+      });
+      slide.addText(cleanLine(dp.theme.toUpperCase(), 20), {
+        x: 0.78,
+        y: 1.42,
+        w: 2.65,
+        h: 0.5,
+        fontFace: font.titleFont,
+        fontSize: 13,
         bold: true,
-        color: "FFFFFF",
+        color: ink,
         align: "center",
         valign: "middle",
       });
 
-      slide.addText(dp.title, {
-        x: headerX,
-        y: 0.98,
-        w: 11.2,
+      const pts = expandBulletsForCards(dp.bullets, 4);
+      pts.forEach((pt, pIdx) => {
+        const py = 2.15 + pIdx * 1.12;
+        slide.addShape(pptx.ShapeType.ellipse, {
+          x: 1.0,
+          y: py,
+          w: 0.44,
+          h: 0.44,
+          fill: { color: badgePalette[pIdx % badgePalette.length] },
+          line: { color: ink, pt: 1.8 },
+        });
+        slide.addText(String(pIdx + 1), {
+          x: 1.0,
+          y: py,
+          w: 0.44,
+          h: 0.44,
+          fontFace: font.titleFont,
+          fontSize: 14,
+          bold: true,
+          color: ink,
+          align: "center",
+          valign: "middle",
+        });
+        slide.addText(pt, {
+          x: 1.56,
+          y: py - 0.04,
+          w: 4.72,
+          h: 0.98,
+          fontFace: font.bodyFont,
+          fontSize: 17,
+          color: ink,
+          align: "left",
+          valign: "top",
+        });
+      });
+
+      // Right Framed Visual Card + Starburst Corner Badge
+      slide.addShape(pptx.ShapeType.roundRect, {
+        x: 6.8,
+        y: 1.65,
+        w: 5.8,
+        h: 5.15,
+        fill: { color: "FFFFFF" },
+        line: { color: ink, pt: 2.4 },
+        rectRadius: 0.22,
+      });
+      if (visualUri) {
+        slide.addImage({
+          data: visualUri,
+          x: 7.0,
+          y: 1.85,
+          w: 5.4,
+          h: 4.75,
+          sizing: { type: "contain", w: 5.4, h: 4.75 },
+        });
+      } else {
+        slide.addText(dp.title, {
+          x: 7.15,
+          y: 3.4,
+          w: 5.1,
+          h: 1.6,
+          fontFace: font.titleFont,
+          fontSize: 24,
+          bold: true,
+          color: ink,
+          align: "center",
+          valign: "middle",
+        });
+      }
+      slide.addShape(pptx.ShapeType.star10, {
+        x: 11.82,
+        y: 1.25,
+        w: 1.05,
+        h: 1.05,
+        fill: { color: hex(scheme.primary) },
+        line: { color: ink, pt: 2 },
+      });
+    } else if (dp.layoutKind === "numbered-grid") {
+      // 2x2 Numbered Doodle Cards matching 7.jpg
+      slide.addText(dp.title.toUpperCase(), {
+        x: 0.8,
+        y: 0.48,
+        w: 11.733,
+        h: 0.95,
+        fontFace: font.titleFont,
+        fontSize: font.sizes.pageTitle,
+        bold: true,
+        color: ink,
+        align: "center",
+        valign: "middle",
+      });
+
+      const cards = expandBulletsForCards(dp.bullets, 4);
+      cards.forEach((text, cIdx) => {
+        const col = cIdx % 2;
+        const row = Math.floor(cIdx / 2);
+        const cx = col === 0 ? 1.55 : 7.45;
+        const cy = row === 0 ? 1.78 : 4.42;
+        const cw = 4.95;
+        const ch = 2.22;
+
+        slide.addShape(pptx.ShapeType.roundRect, {
+          x: cx,
+          y: cy,
+          w: cw,
+          h: ch,
+          fill: { color: hex(scheme.cardBg) },
+          line: { color: ink, pt: 2.2 },
+          rectRadius: 0.25,
+        });
+
+        // Overlapping Numbered Circle Badge on Left Edge
+        slide.addShape(pptx.ShapeType.ellipse, {
+          x: cx - 0.52,
+          y: cy + (ch - 1.05) / 2,
+          w: 1.05,
+          h: 1.05,
+          fill: { color: badgePalette[cIdx % badgePalette.length] },
+          line: { color: ink, pt: 2.2 },
+        });
+        slide.addText(String(cIdx + 1), {
+          x: cx - 0.52,
+          y: cy + (ch - 1.05) / 2,
+          w: 1.05,
+          h: 1.05,
+          fontFace: font.titleFont,
+          fontSize: 32,
+          bold: true,
+          color: ink,
+          align: "center",
+          valign: "middle",
+        });
+
+        slide.addText(text, {
+          x: cx + 0.66,
+          y: cy + 0.2,
+          w: cw - 0.88,
+          h: ch - 0.4,
+          fontFace: font.bodyFont,
+          fontSize: 17,
+          color: ink,
+          align: "left",
+          valign: "middle",
+        });
+      });
+    } else if (dp.layoutKind === "three-columns") {
+      // 3-Column Protruding Pill-Tab Cards matching 14.jpg
+      slide.addText(dp.title.toUpperCase(), {
+        x: 0.8,
+        y: 0.4,
+        w: 11.733,
         h: 0.82,
         fontFace: font.titleFont,
         fontSize: font.sizes.pageTitle,
         bold: true,
-        color: hex(scheme.textPrimary),
-        align: "left",
+        color: ink,
+        align: "center",
+        valign: "middle",
+      });
+
+      const cols = expandBulletsForCards(dp.bullets, 3);
+      const colCount = Math.min(3, Math.max(1, cols.length));
+      const cw = colCount === 3 ? 3.65 : colCount === 2 ? 5.3 : 8.6;
+      const gap = 0.45;
+      const totalW = colCount * cw + (colCount - 1) * gap;
+      const startX = (13.333 - totalW) / 2;
+      const tabLabels = isFilipinoSlide
+        ? ["UNA", "IKALAWA", "IKATLO"]
+        : ["FIRST", "SECOND", "THIRD"];
+      const tabPalette = [
+        hex(scheme.secondary),
+        hex(scheme.accent),
+        hex(scheme.primary),
+      ];
+
+      cols.slice(0, colCount).forEach((text, cIdx) => {
+        const cx = startX + cIdx * (cw + gap);
+        const cy = 1.62;
+        const ch = 5.15;
+
+        slide.addShape(pptx.ShapeType.roundRect, {
+          x: cx,
+          y: cy,
+          w: cw,
+          h: ch,
+          fill: { color: hex(scheme.cardBg) },
+          line: { color: ink, pt: 2.2 },
+          rectRadius: 0.26,
+        });
+
+        slide.addShape(pptx.ShapeType.homePlate, {
+          x: cx - 0.06,
+          y: cy - 0.22,
+          w: Math.min(2.25, cw * 0.65),
+          h: 0.58,
+          fill: { color: tabPalette[cIdx % tabPalette.length] },
+          line: { color: ink, pt: 2.2 },
+        });
+        slide.addText(tabLabels[cIdx] || `PART ${cIdx + 1}`, {
+          x: cx - 0.04,
+          y: cy - 0.22,
+          w: Math.min(2.05, cw * 0.6),
+          h: 0.58,
+          fontFace: font.titleFont,
+          fontSize: 16,
+          bold: true,
+          color: ink,
+          align: "center",
+          valign: "middle",
+        });
+
+        slide.addText(text, {
+          x: cx + 0.28,
+          y: cy + 0.58,
+          w: cw - 0.56,
+          h: ch - 0.85,
+          fontFace: font.bodyFont,
+          fontSize: 18,
+          color: ink,
+          align: "left",
+          valign: "top",
+        });
+      });
+    } else if (dp.layoutKind === "centered-story") {
+      // Centered Story / Concept Slide matching 4.jpg
+      slide.addText(dp.title.toUpperCase(), {
+        x: 1.0,
+        y: 0.85,
+        w: 11.333,
+        h: 1.15,
+        fontFace: font.titleFont,
+        fontSize: 38,
+        bold: true,
+        color: ink,
+        align: "center",
+        valign: "middle",
+      });
+
+      slide.addText(dp.bullets.join("  "), {
+        x: 1.65,
+        y: 2.25,
+        w: 10.033,
+        h: 3.35,
+        fontFace: font.bodyFont,
+        fontSize: 22,
+        color: ink,
+        align: "center",
         valign: "top",
       });
 
-      const mats = allMaterials[idx] || [];
-      const imgMat = mats.find(
-        (m) =>
-          m.type === "image" &&
-          m.dataUri &&
-          /^data:image\/(png|jpeg|jpg);base64,/i.test(m.dataUri)
-      );
-      const visualUri =
-        imgMat?.dataUri ||
-        (dp.layoutKind === "split-visual" &&
-        plan.generatedIllustrationUrl &&
-        /^data:image\/(png|jpeg|jpg);base64,/i.test(plan.generatedIllustrationUrl)
-          ? plan.generatedIllustrationUrl
-          : undefined);
+      // Decorative Bottom Starbursts & Dots
+      slide.addShape(pptx.ShapeType.star8, {
+        x: 0.35,
+        y: 5.55,
+        w: 1.45,
+        h: 1.45,
+        fill: { color: hex(scheme.accent) },
+        line: { color: ink, pt: 2.2 },
+      });
+      slide.addShape(pptx.ShapeType.star10, {
+        x: 3.4,
+        y: 5.95,
+        w: 1.3,
+        h: 1.3,
+        fill: { color: hex(scheme.primary) },
+        line: { color: ink, pt: 2.2 },
+      });
+      slide.addShape(pptx.ShapeType.star8, {
+        x: 9.6,
+        y: 5.85,
+        w: 1.35,
+        h: 1.35,
+        fill: { color: hex(scheme.secondary) },
+        line: { color: ink, pt: 2.2 },
+      });
+      slide.addShape(pptx.ShapeType.star10, {
+        x: 11.65,
+        y: 5.1,
+        w: 1.4,
+        h: 1.4,
+        fill: { color: hex(scheme.primary) },
+        line: { color: ink, pt: 2.2 },
+      });
+    } else if (dp.layoutKind === "activity-grid") {
+      // 2x2 Illustrated Activity Grid matching 10.jpg
+      slide.addText(dp.title.toUpperCase(), {
+        x: 0.85,
+        y: 0.55,
+        w: 11.2,
+        h: 0.9,
+        fontFace: font.titleFont,
+        fontSize: font.sizes.pageTitle,
+        bold: true,
+        color: ink,
+        align: "left",
+        valign: "middle",
+      });
 
-      if (visualUri) {
-        slide.addShape(pptx.ShapeType.roundRect, {
-          x: 0.7,
-          y: 1.95,
-          w: 5.6,
-          h: 4.9,
-          fill: { color: hex(scheme.cardBg) },
-          line: { color: hex(scheme.primary), pt: 1.5 },
-          rectRadius: 0.14,
-        });
-        slide.addText(
-          dp.bullets.map((b, bIdx) => ({
-            text: `${bIdx + 1}. ${b}`,
-            options: { breakLine: true, paraSpaceAfter: 14 },
-          })),
-          {
-            x: 0.95,
-            y: 2.2,
-            w: 5.1,
-            h: 4.4,
-            fontFace: font.bodyFont,
-            fontSize: font.sizes.body,
-            color: hex(scheme.textPrimary),
-            align: "left",
-            valign: "top",
-          }
-        );
+      const tasks = expandBulletsForCards(dp.bullets, 4);
+      const subLabels = isFilipinoSlide
+        ? ["GAWAIN 1", "GAWAIN 2", "GAWAIN 3", "GAWAIN 4"]
+        : ["STEP 1", "STEP 2", "STEP 3", "STEP 4"];
 
+      tasks.forEach((task, tIdx) => {
+        const col = tIdx % 2;
+        const row = Math.floor(tIdx / 2);
+        const bx = col === 0 ? 0.85 : 6.85;
+        const by = row === 0 ? 1.85 : 4.45;
+
+        slide.addShape(pptx.ShapeType.ellipse, {
+          x: bx,
+          y: by + 0.25,
+          w: 1.25,
+          h: 1.25,
+          fill: { color: badgePalette[tIdx % badgePalette.length] },
+          line: { color: ink, pt: 2.2 },
+        });
+        slide.addText(String(tIdx + 1), {
+          x: bx,
+          y: by + 0.25,
+          w: 1.25,
+          h: 1.25,
+          fontFace: font.titleFont,
+          fontSize: 32,
+          bold: true,
+          color: ink,
+          align: "center",
+          valign: "middle",
+        });
+
+        slide.addText(subLabels[tIdx] || `ITEM ${tIdx + 1}`, {
+          x: bx + 1.48,
+          y: by,
+          w: 4.1,
+          h: 0.5,
+          fontFace: font.titleFont,
+          fontSize: 20,
+          bold: true,
+          color: ink,
+          align: "left",
+          valign: "middle",
+        });
+
+        slide.addText(task, {
+          x: bx + 1.48,
+          y: by + 0.52,
+          w: 4.15,
+          h: 1.65,
+          fontFace: font.bodyFont,
+          fontSize: 17,
+          color: ink,
+          align: "left",
+          valign: "top",
+        });
+      });
+    } else if (
+      dp.layoutKind === "integration-matrix" &&
+      dp.integrations &&
+      dp.integrations.length > 0
+    ) {
+      slide.addText(dp.title.toUpperCase(), {
+        x: 0.7,
+        y: 0.45,
+        w: 11.9,
+        h: 0.8,
+        fontFace: font.titleFont,
+        fontSize: font.sizes.pageTitle,
+        bold: true,
+        color: ink,
+        align: "center",
+        valign: "middle",
+      });
+      dp.integrations.slice(0, 4).forEach((item, iIdx) => {
+        const col = iIdx % 2;
+        const row = Math.floor(iIdx / 2);
+        const cx = 0.7 + col * 6.05;
+        const cy = 1.6 + row * 2.55;
         slide.addShape(pptx.ShapeType.roundRect, {
-          x: 6.6,
-          y: 1.95,
-          w: 6.0,
-          h: 4.9,
-          fill: { color: hex(scheme.cardBg) },
-          line: { color: hex(scheme.primary), pt: 2 },
-          rectRadius: 0.14,
+          x: cx,
+          y: cy,
+          w: 5.85,
+          h: 2.3,
+          fill: { color: hex(item.bgColor) },
+          line: { color: ink, pt: 2 },
+          rectRadius: 0.18,
         });
-        slide.addImage({
-          data: visualUri,
-          x: 6.78,
-          y: 2.12,
-          w: 5.64,
-          h: 4.56,
-          sizing: { type: "contain", w: 5.64, h: 4.56 },
+        slide.addText(item.label, {
+          x: cx + 0.25,
+          y: cy + 0.18,
+          w: 5.35,
+          h: 0.45,
+          fontFace: font.titleFont,
+          fontSize: 19,
+          bold: true,
+          color: ink,
+          align: "left",
+          valign: "top",
         });
-      } else if (
-        dp.layoutKind === "integration-matrix" &&
-        dp.integrations &&
-        dp.integrations.length > 0
-      ) {
-        dp.integrations.slice(0, 4).forEach((item, iIdx) => {
-          const col = iIdx % 2;
-          const row = Math.floor(iIdx / 2);
-          const cx = 0.7 + col * 6.05;
-          const cy = 2.0 + row * 2.4;
-          slide.addShape(pptx.ShapeType.roundRect, {
-            x: cx,
-            y: cy,
-            w: 5.85,
-            h: 2.2,
-            fill: { color: hex(item.bgColor) },
-            line: { color: "0F172A", pt: 1 },
-            rectRadius: 0.12,
-          });
-          slide.addText(item.label, {
-            x: cx + 0.22,
-            y: cy + 0.18,
-            w: 5.4,
-            h: 0.42,
-            fontFace: font.titleFont,
-            fontSize: 19,
-            bold: true,
-            color: "0F172A",
-            align: "left",
-            valign: "top",
-          });
-          slide.addText(item.text, {
-            x: cx + 0.22,
-            y: cy + 0.68,
-            w: 5.4,
-            h: 1.35,
-            fontFace: font.bodyFont,
-            fontSize: 17,
-            color: "0F172A",
-            align: "left",
-            valign: "top",
-          });
+        slide.addText(item.text, {
+          x: cx + 0.25,
+          y: cy + 0.68,
+          w: 5.35,
+          h: 1.45,
+          fontFace: font.bodyFont,
+          fontSize: 17,
+          color: ink,
+          align: "left",
+          valign: "top",
         });
-      } else {
-        slide.addShape(pptx.ShapeType.roundRect, {
-          x: 0.7,
-          y: 1.95,
-          w: 11.9,
-          h: 4.9,
-          fill: { color: hex(scheme.cardBg) },
-          line: { color: hex(scheme.primary), pt: 1.5 },
-          rectRadius: 0.14,
+      });
+    } else {
+      // Starburst Wrap-Up & Assignment Giant Outlined Banner matching 2.jpg
+      slide.addShape(pptx.ShapeType.roundRect, {
+        x: 1.25,
+        y: 1.25,
+        w: 10.833,
+        h: 5.15,
+        fill: { color: hex(scheme.cardBg) },
+        line: { color: ink, pt: 2.6 },
+        rectRadius: 0.32,
+      });
+
+      slide.addShape(pptx.ShapeType.star10, {
+        x: 11.15,
+        y: 0.68,
+        w: 1.55,
+        h: 1.55,
+        fill: { color: hex(scheme.primary) },
+        line: { color: ink, pt: 2.2 },
+      });
+
+      slide.addText(dp.title.toUpperCase(), {
+        x: 1.75,
+        y: 1.55,
+        w: 9.2,
+        h: 0.95,
+        fontFace: font.titleFont,
+        fontSize: font.sizes.pageTitle,
+        bold: true,
+        color: ink,
+        align: "left",
+        valign: "middle",
+      });
+
+      dp.bullets.slice(0, 4).forEach((item, bIdx) => {
+        const iy = 2.68 + bIdx * 0.88;
+        slide.addShape(pptx.ShapeType.ellipse, {
+          x: 1.78,
+          y: iy + 0.06,
+          w: 0.36,
+          h: 0.36,
+          fill: { color: badgePalette[bIdx % badgePalette.length] },
+          line: { color: ink, pt: 1.8 },
         });
-        slide.addText(
-          dp.bullets.map((b, bIdx) => ({
-            text: `${bIdx + 1}. ${b}`,
-            options: { breakLine: true, paraSpaceAfter: 16 },
-          })),
-          {
-            x: 1.0,
-            y: 2.22,
-            w: 11.3,
-            h: 4.4,
-            fontFace: font.bodyFont,
-            fontSize: font.sizes.body,
-            color: hex(scheme.textPrimary),
-            align: "left",
-            valign: "top",
-          }
-        );
-      }
+        slide.addText(item, {
+          x: 2.28,
+          y: iy,
+          w: 9.3,
+          h: 0.78,
+          fontFace: font.bodyFont,
+          fontSize: 19,
+          color: ink,
+          align: "left",
+          valign: "top",
+        });
+      });
+    }
+
+    // Subtle School Crest / Logo
+    if (
+      settings.logoPosition !== "none" &&
+      /^data:image\/(png|jpeg|jpg);base64,/i.test(logoDataUri)
+    ) {
+      const size = 0.62;
+      const lx = settings.logoPosition.includes("left") ? 0.35 : 13.333 - size - 0.35;
+      const ly = settings.logoPosition.includes("bottom") ? 7.5 - size - 0.28 : 0.28;
+      slide.addImage({ data: logoDataUri, x: lx, y: ly, w: size, h: size });
     }
 
     // Page number
-    if (settings.pageNumberPosition !== "none") {
+    if (settings.pageNumberPosition !== "none" && dp.layoutKind !== "cover") {
       const align =
         settings.pageNumberPosition === "bottom-left"
           ? "left"
@@ -2291,11 +3301,12 @@ export async function generateSlideBotEditablePptx(
           : "center";
       slide.addText(`${dp.page} / ${designPages.length}`, {
         x: 0.7,
-        y: 7.02,
+        y: 7.04,
         w: 11.9,
-        h: 0.35,
+        h: 0.34,
         fontFace: font.bodyFont,
         fontSize: 13,
+        bold: true,
         color: hex(scheme.textSecondary),
         align,
         valign: "middle",
