@@ -88,6 +88,7 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
   const [isPptxModalOpen, setIsPptxModalOpen] = useState(false);
   const [variationSeed, setVariationSeed] = useState(0);
   const [isGeneratingArt, setIsGeneratingArt] = useState(false);
+  const [artFeedback, setArtFeedback] = useState<string | null>(null);
   const [blinkPrompt, setBlinkPrompt] = useState(() =>
     buildBlinkshotPromptFromPlan(plan)
   );
@@ -105,6 +106,7 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
   useEffect(() => {
     setBlinkPrompt(buildBlinkshotPromptFromPlan(plan));
     setBlinkStyle((plan.blinkshotStyle as BlinkshotStyleSlug) || "storybook");
+    setArtFeedback(null);
   }, [planIdentityKey]);
 
   useEffect(() => {
@@ -169,13 +171,17 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
     overrideBlinkStyle?: BlinkshotStyleSlug
   ) => {
     setIsGeneratingArt(true);
+    setArtFeedback(null);
     try {
-      const nextSeed = variationSeed + 1;
+      const nextSeed = Math.floor((Date.now() % 900000) + variationSeed + 1);
       setVariationSeed(nextSeed);
       const nextStyle = customStyle || getDefaultIllustrationStyle(plan);
       const activePrompt = (overridePrompt ?? blinkPrompt).trim();
       const activeBlinkStyle = overrideBlinkStyle ?? blinkStyle;
       const ctx = extractBlinkshotLessonContext(plan);
+      const isCustom =
+        Boolean(overridePrompt) &&
+        overridePrompt.trim() !== buildBlinkshotPromptFromPlan(plan).trim();
       const dataUri = await generateUniqueLessonIllustration(
         plan,
         attachedImages,
@@ -183,7 +189,7 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
           style: nextStyle,
           blinkshotStyle: activeBlinkStyle,
           customPrompt: activePrompt,
-          isManualPromptEdit: Boolean(overridePrompt),
+          isManualPromptEdit: isCustom,
           iterativeMode,
           variationSeed: iterativeMode ? 123 : nextSeed,
           forceNewGeneration: true,
@@ -200,6 +206,11 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
           blinkshotStyle: activeBlinkStyle,
           illustrationStyle: nextStyle,
         });
+        setArtFeedback("Generated a new 2D storybook illustration.");
+      } else {
+        setArtFeedback(
+          "The free image servers are currently busy — please click Regenerate Image again in 15–20 seconds."
+        );
       }
     } finally {
       setIsGeneratingArt(false);
@@ -441,6 +452,11 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
             </span>
           </button>
         </div>
+        {artFeedback && (
+          <p className="text-[11px] font-medium text-amber-800 px-1">
+            {artFeedback}
+          </p>
+        )}
       </div>
 
       {/* Paper Container */}

@@ -30,7 +30,7 @@ const GEMINI_SCENE_MODELS = [
 ] as const;
 
 const STRICT_NEGATIVE_TEXT_PROMPT =
-  "deformed anatomy, extra limbs, extra fingers, mutated hands, distorted face, creepy face, ugly, blurry, oil smear, melted, disfigured, crowd, surreal, abstract, text, words, letters, alphabet, numbers, digits, typography, title, heading, caption, subtitle, banner, ribbon, label, sign, signboard, poster, chart, blackboard, chalkboard, whiteboard, speech bubble, thought bubble, watermark, logo, signature, UI, frame, border, book cover text";
+  "photorealistic, photograph, realistic photo, adult, grownup, man, woman, teenager, deformed anatomy, extra limbs, extra fingers, mutated hands, distorted face, creepy face, ugly, blurry, oil smear, melted, disfigured, crowd, surreal, abstract, text, words, letters, alphabet, numbers, digits, typography, title, heading, caption, subtitle, banner, ribbon, label, sign, signboard, poster, chart, blackboard, chalkboard, whiteboard, speech bubble, thought bubble, watermark, logo, signature, UI, frame, border, book cover text";
 
 const BLINKSHOT_CACHE_STORAGE_KEY = "kat_lesson_image_cache_v1";
 const BLINKSHOT_CACHE_MAX_ENTRIES = 8;
@@ -378,7 +378,15 @@ export function buildBlinkshotPayload(input: BlinkshotGenerationRequest) {
       ? input.style
       : "storybook";
   const cleanScene = sanitizeToWordlessVisualPrompt(input.prompt);
-  const effectivePrompt = `${cleanScene}. ${BLINKSHOT_STYLE_PROMPTS[styleSlug]}`;
+  const styleLead =
+    styleSlug === "cinematic"
+      ? "Warm sunlit 2D storybook artwork of"
+      : styleSlug === "watercolor"
+      ? "Soft watercolor 2D children's book illustration of"
+      : styleSlug === "pop-art"
+      ? "Playful clean-line 2D cartoon children's book illustration of"
+      : "2D children's storybook cartoon illustration of";
+  const effectivePrompt = `${styleLead} ${cleanScene}. ${BLINKSHOT_STYLE_PROMPTS[styleSlug]}`;
   const seed =
     typeof input.seed === "number"
       ? input.seed
@@ -622,10 +630,11 @@ export function setCachedLessonIllustration(cacheKey: string, dataUri: string): 
 }
 
 async function generateViaAiHorde(
-  effectivePrompt: string
+  effectivePrompt: string,
+  seed: number
 ): Promise<string | null> {
   // Never use unpinned random SD 1.5 workers (which cause blurry hallucinations).
-  // Use Dreamshaper (instant ~5s, 512x384 <= 5 kudos) or Flux.1-Schnell fp8 (4 steps <= 4 kudos).
+  // Use Dreamshaper / 526Mix-Animated (5 kudos, clean 2D storybook cartoon when led by 2D style + adult negative guard).
   const candidateConfigs: Array<{
     models: string[];
     width: number;
@@ -635,20 +644,12 @@ async function generateViaAiHorde(
     maxPolls: number;
   }> = [
     {
-      models: ["Dreamshaper", "Deliberate"],
+      models: ["Dreamshaper", "526Mix-Animated", "AnyLoRA", "Deliberate"],
       width: 512,
       height: 384,
       steps: 18,
       cfg_scale: 7,
-      maxPolls: 8,
-    },
-    {
-      models: ["Flux.1-Schnell fp8 (Compact)"],
-      width: 512,
-      height: 384,
-      steps: 4,
-      cfg_scale: 1,
-      maxPolls: 8,
+      maxPolls: 10,
     },
   ];
 
@@ -668,6 +669,7 @@ async function generateViaAiHorde(
           prompt: hordePrompt,
           models: cfg.models,
           params: {
+            seed: String(Math.abs(Math.floor(seed))),
             width: cfg.width,
             height: cfg.height,
             steps: cfg.steps,
@@ -683,7 +685,7 @@ async function generateViaAiHorde(
       if (!startData?.id) continue;
 
       for (let attempt = 0; attempt < cfg.maxPolls; attempt++) {
-        await sleep(2200);
+        await sleep(3400);
         const statusRes = await fetch(
           `https://aihorde.net/api/v2/generate/status/${startData.id}`,
           {
@@ -735,28 +737,32 @@ async function generateViaAiHorde(
 async function generateViaSubnpFlux(
   effectivePrompt: string
 ): Promise<string | null> {
-  try {
-    const res = await fetch("https://subnp.com/api/free/generate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: AbortSignal.timeout(15000),
-      body: JSON.stringify({
-        model: "flux",
-        prompt: effectivePrompt,
-      }),
-    });
-    if (!res.ok) return null;
-    const sseText = await res.text();
-    const urlMatch = sseText.match(/https?:\/\/[^"\s\\]+/);
-    if (!urlMatch?.[0]) return null;
-    const imgRes = await fetch(urlMatch[0], {
-      signal: AbortSignal.timeout(12000),
-    });
-    if (!imgRes.ok) return null;
-    return await blobToJpegDataUri(await imgRes.blob());
-  } catch {
-    return null;
+  for (const model of ["flux", "turbo"] as const) {
+    try {
+      const res = await fetch("https://subnp.com/api/free/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(14000),
+        body: JSON.stringify({
+          model,
+          prompt: effectivePrompt,
+        }),
+      });
+      if (!res.ok) continue;
+      const sseText = await res.text();
+      const urlMatch = sseText.match(/https?:\/\/[^"\s\\]+/);
+      if (!urlMatch?.[0]) continue;
+      const imgRes = await fetch(urlMatch[0], {
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!imgRes.ok) continue;
+      const uri = await blobToJpegDataUri(await imgRes.blob());
+      if (uri) return uri;
+    } catch {
+      // try next zero-GPU mirror model
+    }
   }
+  return null;
 }
 
 export async function generateBlinkshotImage(
@@ -768,13 +774,15 @@ export async function generateBlinkshotImage(
       ? input.style
       : "storybook";
   const cacheKey = buildLessonImageCacheKey("global", payload.effectivePrompt, styleSlug);
+  const inflightKey =
+    typeof input.seed === "number" ? `${cacheKey}_s${input.seed}` : cacheKey;
 
   if (typeof input.seed !== "number") {
     const cached = getCachedLessonIllustration(cacheKey);
     if (cached) return cached;
   }
 
-  const existingInflight = inflightGenerationMap.get(cacheKey);
+  const existingInflight = inflightGenerationMap.get(inflightKey);
   if (existingInflight) {
     return existingInflight;
   }
@@ -800,8 +808,11 @@ export async function generateBlinkshotImage(
       return subnpResult;
     }
 
-    // 3. Curated Clean Backup: Dreamshaper / Flux.1-Schnell fp8 on AI Horde (no random SD 1.5 workers)
-    const hordeResult = await generateViaAiHorde(payload.effectivePrompt);
+    // 3. Curated Clean Backup: Dreamshaper / 526Mix-Animated on AI Horde (with explicit seed + 3.4s polls)
+    const hordeResult = await generateViaAiHorde(
+      payload.effectivePrompt,
+      payload.seed
+    );
     if (hordeResult) {
       setCachedLessonIllustration(cacheKey, hordeResult);
       return hordeResult;
@@ -810,10 +821,10 @@ export async function generateBlinkshotImage(
     return null;
   })();
 
-  inflightGenerationMap.set(cacheKey, workPromise);
+  inflightGenerationMap.set(inflightKey, workPromise);
   try {
     return await workPromise;
   } finally {
-    inflightGenerationMap.delete(cacheKey);
+    inflightGenerationMap.delete(inflightKey);
   }
 }
