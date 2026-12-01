@@ -649,7 +649,7 @@ async function generateViaAiHorde(
       height: 384,
       steps: 18,
       cfg_scale: 7,
-      maxPolls: 10,
+      maxPolls: 5,
     },
   ];
 
@@ -700,10 +700,21 @@ async function generateViaAiHorde(
         const statusData = (await statusRes.json()) as {
           done?: boolean;
           faulted?: boolean;
+          wait_time?: number;
+          queue_position?: number;
           generations?: Array<{ img?: string }>;
         };
 
         if (statusData.faulted) break;
+        if (
+          typeof statusData.wait_time === "number" &&
+          statusData.wait_time > 90 &&
+          typeof statusData.queue_position === "number" &&
+          statusData.queue_position > 80
+        ) {
+          // Public queue is heavily backed up (~5+ min); hand off immediately instead of stalling the user
+          break;
+        }
         if (statusData.done && statusData.generations?.[0]?.img) {
           const imgField = statusData.generations[0].img;
           if (imgField.startsWith("http")) {
@@ -765,6 +776,102 @@ async function generateViaSubnpFlux(
   return null;
 }
 
+function sanitizeWordlessSvg(raw: string): string | null {
+  if (!raw) return null;
+  const fenced = raw.match(/```(?:svg|xml|html)?\s*([\s\S]*?)```/i);
+  const candidate = fenced?.[1] || raw;
+  const match = candidate.match(/<svg[\s\S]*<\/svg>/i);
+  if (!match) return null;
+  let svg = match[0]
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, "")
+    .replace(/<text[\s\S]*?<\/text>/gi, "")
+    .replace(/<tspan[\s\S]*?<\/tspan>/gi, "")
+    .replace(/<text[^>]*\/>/gi, "");
+
+  if (!/viewBox\s*=/i.test(svg)) {
+    svg = svg.replace(/<svg/i, '<svg viewBox="0 0 1024 768"');
+  }
+  if (!/xmlns\s*=/i.test(svg)) {
+    svg = svg.replace(/<svg/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+  }
+  return svg;
+}
+
+async function generateGeminiStorybookVectorFallback(
+  effectivePrompt: string,
+  customGeminiKey?: string,
+  seed = 1
+): Promise<string | null> {
+  const envKey =
+    typeof process !== "undefined"
+      ? process.env.NEXT_PUBLIC_GEMINI_API_KEY || process.env.GEMINI_API_KEY
+      : undefined;
+  const apiKey = (customGeminiKey || envKey || getInternalGeminiKey() || "").trim();
+  if (!apiKey) return null;
+
+  const palettes = [
+    "warm morning sunlight gold (#FEF3C7), soft sky blue (#BAE6FD), sage green (#86EFAC), coral (#FB7185)",
+    "soft pastel peach (#FFEDD5), meadow mint (#D1FAE5), sky blue (#E0F2FE), sunny amber (#FBBF24)",
+    "warm lavender sky (#EDE9FE), cream glow (#FFFBEB), leaf green (#4ADE80), warm terracotta (#F97316)",
+  ];
+  const paletteChoice = palettes[Math.abs(seed) % palettes.length];
+
+  const prompt = `Create a warm, expressive, layered 2D children's storybook SVG illustration (viewBox="0 0 1024 768") depicting this exact scene:
+${effectivePrompt}
+
+Design requirements:
+- Palette accents: ${paletteChoice}
+- Use rich linearGradient/radialGradient backgrounds, soft layered scenery (sunbeams, rounded clouds/trees or sunlit classroom/home furniture), and 2 to 3 expressive Filipino children with round smiling faces, joyful eyes, natural proportional arms/hands, and lesson-specific props.
+- STRICTLY NO <text>, NO <tspan>, NO letters, NO numbers, NO signs, NO captions anywhere inside the SVG.
+- Variation seed #${seed}: compose an appealing storybook framing.
+- Output ONLY valid <svg viewBox="0 0 1024 768" xmlns="http://www.w3.org/2000/svg">...</svg> code.`;
+
+  for (const model of GEMINI_SCENE_MODELS) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: AbortSignal.timeout(16000),
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: {
+              temperature: 0.55,
+              maxOutputTokens: 3200,
+            },
+          }),
+        }
+      );
+      if (!res.ok) continue;
+      const data = await res.json();
+      const rawText = (data?.candidates?.[0]?.content?.parts || [])
+        .map((p: { text?: string }) => p.text || "")
+        .join("");
+      const cleanSvg = sanitizeWordlessSvg(rawText);
+      if (!cleanSvg || cleanSvg.length < 300) continue;
+
+      if (typeof document !== "undefined" && typeof Blob !== "undefined") {
+        const svgBlob = new Blob([cleanSvg], { type: "image/svg+xml;charset=utf-8" });
+        const jpegUri = await blobToJpegDataUri(svgBlob);
+        if (jpegUri && jpegUri.startsWith("data:image/jpeg")) {
+          return jpegUri;
+        }
+      }
+
+      if (typeof Buffer !== "undefined") {
+        return `data:image/svg+xml;base64,${Buffer.from(cleanSvg, "utf8").toString("base64")}`;
+      }
+      return `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(cleanSvg)))}`;
+    } catch {
+      // try next Gemini model
+    }
+  }
+
+  return null;
+}
+
 export async function generateBlinkshotImage(
   input: BlinkshotGenerationRequest
 ): Promise<string | null> {
@@ -808,7 +915,7 @@ export async function generateBlinkshotImage(
       return subnpResult;
     }
 
-    // 3. Curated Clean Backup: Dreamshaper / 526Mix-Animated on AI Horde (with explicit seed + 3.4s polls)
+    // 3. Curated Clean Backup: Fast Dreamshaper / 526Mix-Animated on AI Horde
     const hordeResult = await generateViaAiHorde(
       payload.effectivePrompt,
       payload.seed
@@ -816,6 +923,16 @@ export async function generateBlinkshotImage(
     if (hordeResult) {
       setCachedLessonIllustration(cacheKey, hordeResult);
       return hordeResult;
+    }
+
+    // 4. Guaranteed Built-In Fallback: Gemini Wordless Storybook Illustrator (never leaves RVE blank)
+    const vectorResult = await generateGeminiStorybookVectorFallback(
+      payload.effectivePrompt,
+      input.apiKey,
+      payload.seed
+    );
+    if (vectorResult) {
+      return vectorResult;
     }
 
     return null;
