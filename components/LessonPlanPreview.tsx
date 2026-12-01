@@ -180,8 +180,8 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
       const activeBlinkStyle = overrideBlinkStyle ?? blinkStyle;
       const ctx = extractBlinkshotLessonContext(plan);
       const isCustom =
-        Boolean(overridePrompt) &&
-        overridePrompt.trim() !== buildBlinkshotPromptFromPlan(plan).trim();
+        Boolean(overridePrompt?.trim()) &&
+        overridePrompt!.trim() !== buildBlinkshotPromptFromPlan(plan).trim();
       const dataUri = await generateUniqueLessonIllustration(
         plan,
         attachedImages,
