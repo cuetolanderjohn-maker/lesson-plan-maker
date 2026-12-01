@@ -50,6 +50,7 @@ import {
 import {
   generateBlinkshotImage,
   extractBlinkshotLessonContext,
+  sanitizeToWordlessVisualPrompt,
   type BlinkshotStyleSlug,
 } from "@/lib/blinkshotGenerator";
 
@@ -499,7 +500,10 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
       .trim()
       .slice(0, 180);
     const styleSlug = (plan.blinkshotStyle as BlinkshotStyleSlug) || "storybook";
-    const prompt = `Grade 1 children's educational scene for "${slideTitle}": ${slideContext}. Authentic classroom or story illustration, warm natural lighting, expressive details, no text, no letters`;
+    const cleanVisualScene = sanitizeToWordlessVisualPrompt(
+      `${slideTitle}, ${slideContext}`
+    );
+    const prompt = `Happy young Filipino elementary children in a warm sunlit scene showing ${cleanVisualScene}`;
 
     setGeneratingBlinkshotIdx(idx);
     try {

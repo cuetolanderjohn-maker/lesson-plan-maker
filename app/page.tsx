@@ -31,6 +31,7 @@ import {
   generateUniqueLessonIllustration,
   buildBlinkshotPromptFromPlan,
   extractBlinkshotLessonContext,
+  synthesizeVisualOnlyPromptWithGemini,
 } from "@/lib/lessonIllustrationGenerator";
 import { reportTelemetry } from "@/lib/clientTelemetry";
 import { analyzeTextbookText, LearnedTextbookContent } from "@/lib/nlpAnalyzer";
@@ -393,13 +394,17 @@ export default function HomePage() {
       );
 
       const blinkCtx = extractBlinkshotLessonContext(plan);
-      const blinkPrompt = buildBlinkshotPromptFromPlan(plan);
-      setProgressStatus("Generating lesson illustration with FLUX.1-schnell AI...");
+      setProgressStatus("Generating wordless lesson illustration...");
       try {
+        const blinkPrompt = await synthesizeVisualOnlyPromptWithGemini(
+          plan,
+          profile.geminiApiKey
+        );
         const illustrationUrl = await generateUniqueLessonIllustration(plan, images, {
           forceNewGeneration: true,
           geminiApiKey: profile.geminiApiKey,
           customPrompt: blinkPrompt,
+          isManualPromptEdit: true,
         });
         plan = {
           ...plan,
@@ -509,13 +514,17 @@ export default function HomePage() {
       clearTimeout(timer3);
 
       const blinkCtx = extractBlinkshotLessonContext(plan);
-      const blinkPrompt = buildBlinkshotPromptFromPlan(plan);
-      setProgressStatus("Generating lesson illustration with FLUX.1-schnell AI...");
+      setProgressStatus("Generating wordless lesson illustration...");
       try {
+        const blinkPrompt = await synthesizeVisualOnlyPromptWithGemini(
+          plan,
+          activeProfile.geminiApiKey
+        );
         const illustrationUrl = await generateUniqueLessonIllustration(plan, images, {
           forceNewGeneration: true,
           geminiApiKey: activeProfile.geminiApiKey,
           customPrompt: blinkPrompt,
+          isManualPromptEdit: true,
         });
         plan = {
           ...plan,
@@ -628,13 +637,17 @@ export default function HomePage() {
     setScanWarning(null);
     setIsGenerating(true);
     const blinkCtx = extractBlinkshotLessonContext(selectedSample);
-    const blinkPrompt = buildBlinkshotPromptFromPlan(selectedSample);
-    setProgressStatus("Generating lesson illustration with FLUX.1-schnell AI...");
+    setProgressStatus("Generating wordless lesson illustration...");
     try {
+      const blinkPrompt = await synthesizeVisualOnlyPromptWithGemini(
+        selectedSample,
+        profile.geminiApiKey
+      );
       const illustrationUrl = await generateUniqueLessonIllustration(selectedSample, images, {
         forceNewGeneration: true,
         geminiApiKey: profile.geminiApiKey,
         customPrompt: blinkPrompt,
+        isManualPromptEdit: true,
       });
       setCurrentPlan({
         ...selectedSample,
@@ -645,7 +658,7 @@ export default function HomePage() {
     } catch {
       setCurrentPlan({
         ...selectedSample,
-        blinkshotPrompt: blinkPrompt,
+        blinkshotPrompt: buildBlinkshotPromptFromPlan(selectedSample),
         illustrationCaption: blinkCtx.caption,
       });
     } finally {

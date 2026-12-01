@@ -10,6 +10,7 @@ import {
   buildBlinkshotPromptFromPlan,
   buildBlinkshotPayload,
   generateBlinkshotImage,
+  sanitizeToWordlessVisualPrompt,
 } from "../lib/blinkshotGenerator";
 import {
   sampleMatatagPlan,
@@ -41,8 +42,8 @@ test("BlinkShot accurately detects story vs non-story lesson plans across Filipi
 
 test("BlinkShot builds Flux payload matching Nutlope/blinkshot specs and iterative seed", () => {
   const prompt = buildBlinkshotPromptFromPlan(sampleMatatagPlan);
-  assert.ok(prompt.includes("Iyan ang lider"));
-  assert.ok(prompt.includes("no text"));
+  assert.ok(!/["“”]/.test(prompt), "Prompt must contain no quotes");
+  assert.ok(!/\d/.test(prompt), "Prompt must contain no digits");
 
   const customPrompt = buildBlinkshotPromptFromPlan({
     ...sampleK2SciencePlan,
@@ -50,7 +51,7 @@ test("BlinkShot builds Flux payload matching Nutlope/blinkshot specs and iterati
   });
   assert.strictEqual(
     customPrompt,
-    "Young Kinder 2 children washing hands and caring for eyes in bright classroom"
+    "Young Kinder children washing hands and caring for eyes in bright classroom"
   );
 
   const payload = buildBlinkshotPayload({
@@ -67,4 +68,19 @@ test("BlinkShot builds Flux payload matching Nutlope/blinkshot specs and iterati
 
 test("BlinkShot primary model uses keyless FLUX.1-schnell engine", () => {
   assert.strictEqual(BLINKSHOT_PRIMARY_MODEL, "black-forest-labs/FLUX.1-schnell");
+});
+
+test("Wordless sanitizer strips titles, quotes, lesson numbers and text props for all subjects", () => {
+  const dirty = sanitizeToWordlessVisualPrompt(
+    'Lesson 12: "Time to Learn from Jesus" - Show and Tell: The teacher will show flashcards and books on the board'
+  );
+  assert.ok(!/["“”]/.test(dirty));
+  assert.ok(!/\d/.test(dirty));
+  assert.ok(!/\b(lesson|flashcards?|books?|board)\b/i.test(dirty));
+
+  for (const p of [sampleMatatagPlan, sampleKinder2FilipinoPlan, sampleLccpPlan, sampleK2SciencePlan, sampleK2RvePlan]) {
+    const out = buildBlinkshotPromptFromPlan(p);
+    assert.ok(out.length > 20);
+    assert.ok(!/["“”\d]/.test(out));
+  }
 });

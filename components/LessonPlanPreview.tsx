@@ -51,6 +51,11 @@ interface LessonPlanPreviewProps {
   onOpenSettings?: () => void;
 }
 
+const IllustrationStatusContext = React.createContext<{
+  isGenerating: boolean;
+  onRetry: () => void;
+}>({ isGenerating: false, onRetry: () => {} });
+
 function isLegacyOrFallbackIllustration(url?: string): boolean {
   if (!url || url.length < 50) return true;
   if (
@@ -180,6 +185,7 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
           style: nextStyle,
           blinkshotStyle: activeBlinkStyle,
           customPrompt: activePrompt,
+          isManualPromptEdit: Boolean(overridePrompt),
           iterativeMode,
           variationSeed: iterativeMode ? 123 : nextSeed,
           forceNewGeneration: true,
@@ -440,6 +446,12 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
       </div>
 
       {/* Paper Container */}
+      <IllustrationStatusContext.Provider
+        value={{
+          isGenerating: isGeneratingArt,
+          onRetry: () => handleRegenerateIllustration(),
+        }}
+      >
       <div className="print-container bg-white rounded-2xl border border-borderMuted shadow-sm p-4 sm:p-8 overflow-x-auto text-black">
         {isMatatag ? (
           <MatatagTableEditor
@@ -470,6 +482,7 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
           />
         )}
       </div>
+      </IllustrationStatusContext.Provider>
     </div>
   );
 };
@@ -2223,8 +2236,33 @@ const EmbeddedLessonIllustrationBlock: React.FC<{
   compact?: boolean;
   storySection?: boolean;
 }> = ({ plan, compact = false, storySection = false }) => {
-  if (!plan.generatedIllustrationUrl) return null;
+  const art = React.useContext(IllustrationStatusContext);
   const ctx = extractBlinkshotLessonContext(plan);
+  if (!plan.generatedIllustrationUrl) {
+    if (storySection) return null;
+    return (
+      <div className="no-print print:hidden my-2 flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-amber-300 bg-amber-50/60 p-4 text-xs text-stone-700">
+        {art.isGenerating ? (
+          <span className="inline-flex items-center gap-2">
+            <Loader2 className="w-4 h-4 animate-spin text-amber-600" />
+            Generating wordless lesson illustration...
+          </span>
+        ) : (
+          <>
+            <span>The free image service is busy right now.</span>
+            <button
+              type="button"
+              onClick={art.onRetry}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Retry Image
+            </button>
+          </>
+        )}
+      </div>
+    );
+  }
   const caption = storySection
     ? ctx.caption
     : plan.illustrationCaption || ctx.caption;

@@ -4,12 +4,15 @@ import {
   buildBlinkshotPromptFromPlan,
   extractBlinkshotLessonContext,
   generateBlinkshotImage,
+  sanitizeToWordlessVisualPrompt,
+  synthesizeVisualOnlyPromptWithGemini,
 } from "./blinkshotGenerator";
 
 export interface IllustrationGeneratorOptions {
   style?: IllustrationStyle;
   blinkshotStyle?: BlinkshotStyleSlug;
   customPrompt?: string;
+  isManualPromptEdit?: boolean;
   iterativeMode?: boolean;
   variationSeed?: number;
   forceNewGeneration?: boolean;
@@ -46,9 +49,11 @@ export async function generateUniqueLessonIllustration(
   options?: IllustrationGeneratorOptions
 ): Promise<string> {
   const prompt =
-    options?.customPrompt && options.customPrompt.trim().length > 5
-      ? options.customPrompt.trim()
-      : buildBlinkshotPromptFromPlan(plan);
+    options?.isManualPromptEdit &&
+    options?.customPrompt &&
+    options.customPrompt.trim().length > 5
+      ? sanitizeToWordlessVisualPrompt(options.customPrompt.trim())
+      : await synthesizeVisualOnlyPromptWithGemini(plan, options?.geminiApiKey);
 
   const styleSlug: BlinkshotStyleSlug =
     options?.blinkshotStyle ||
@@ -65,7 +70,12 @@ export async function generateUniqueLessonIllustration(
   return dataUri || "";
 }
 
-export { extractBlinkshotLessonContext, buildBlinkshotPromptFromPlan };
+export {
+  extractBlinkshotLessonContext,
+  buildBlinkshotPromptFromPlan,
+  sanitizeToWordlessVisualPrompt,
+  synthesizeVisualOnlyPromptWithGemini,
+};
 
 /**
  * Minimal neutral 1x1-style clean card buffer used ONLY by docxGenerator

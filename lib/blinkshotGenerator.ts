@@ -1,10 +1,17 @@
 import type { LessonPlan } from "./types";
+import { getInternalGeminiKey } from "./sampleData";
 
 /**
- * Keyless Real-Time Lesson & Story Image Generator
- * Primary: Black Forest Labs FLUX.1-schnell (Hugging Face Gradio Space — zero API key, ~4.5s, 1024x768)
- * Automatic Backup: AI Horde Community Cluster (anonymous key "0000000000" — zero API key)
- * Automatically converts WebP outputs to standard JPEG data URIs for 100% Word (.docx) & PowerPoint (.pptx) compatibility.
+ * 100% Wordless Real-Time Lesson & Story Image Generator (All 5 Subjects)
+ * Step 1: Translates any Filipino, Language, Science, Math, or RVE lesson into a pure English
+ *         visual-only scene description via Gemini Text AI (or deterministic visual sanitizer offline)
+ *         — stripping all titles, quotes, numbers, signs, boards, and teacher instructions.
+ * Step 2: Generates high-resolution wordless artwork across a 4-tier free keyless failover pool:
+ *         1) Black Forest Labs FLUX.1-schnell (HF Space)
+ *         2) MultimodalArt FLUX.1-merged (HF Space)
+ *         3) Stability AI SD 3.5 Large Turbo (HF Space, with explicit anti-text negative prompt)
+ *         4) AI Horde Free Fast Queue (512x512, with explicit anti-text negative prompt)
+ * Step 3: Converts WebP outputs to standard JPEG data URIs for Web, PDF, Word (.docx), and PPTX.
  */
 
 export const BLINKSHOT_PRIMARY_MODEL =
@@ -12,7 +19,18 @@ export const BLINKSHOT_PRIMARY_MODEL =
 
 export const HF_FLUX_SPACE_URLS = [
   "https://black-forest-labs-flux-1-schnell.hf.space",
+  "https://multimodalart-flux-1-merged.hf.space",
+  "https://stabilityai-stable-diffusion-3-5-large-turbo.hf.space",
 ] as const;
+
+const GEMINI_SCENE_MODELS = [
+  "gemini-flash-lite-latest",
+  "gemini-flash-latest",
+  "gemini-3-flash-preview",
+] as const;
+
+const STRICT_NEGATIVE_TEXT_PROMPT =
+  "text, words, letters, alphabet, numbers, digits, typography, title, heading, caption, subtitle, banner, ribbon, label, sign, signboard, poster, chart, blackboard, chalkboard, whiteboard, speech bubble, thought bubble, watermark, logo, signature, UI, frame, border, book cover text";
 
 export const BLINKSHOT_WIDTH = 1024;
 export const BLINKSHOT_HEIGHT = 768;
@@ -45,21 +63,21 @@ export const BLINKSHOT_STYLE_LABELS: Record<BlinkshotStyleSlug, string> = {
 
 export const BLINKSHOT_STYLE_PROMPTS: Record<BlinkshotStyleSlug, string> = {
   storybook:
-    "Create a warm, expressive children's picture-book illustration for Grade 1 learners with rich painted textures, natural lighting, joyful expressions, and zero text or watermarks.",
+    "Full-bleed wordless children's picture-book painting, warm natural sunlight, expressive faces, soft painted textures, clean uncluttered background completely free of any writing or symbols.",
   watercolor:
-    "Produce a delicate, painterly image emulating fluid watercolor strokes and soft gradients. Blend gentle hues and handcrafted brushwork with zero text.",
+    "Full-bleed wordless watercolor children's illustration, gentle fluid brushstrokes, soft pastel gradients, clean plain background completely free of any writing or symbols.",
   vibrant:
-    "Generate an energetic, eye-popping educational illustration with bold, cheerful hues, clear focal subjects, and vivid contrasts with zero text.",
+    "Full-bleed wordless cheerful children's artwork, bright harmonious colors, clear focal characters, clean plain background completely free of any writing or symbols.",
   cinematic:
-    "Compose a visually stunning realistic frame with warm natural lighting, rich environmental detail, and clear storytelling focus with zero text.",
+    "Full-bleed wordless warm sunlit scene, natural depth of field, rich environmental detail, clean background completely free of any writing or symbols.",
   minimal:
-    "Generate a simple, clean educational composition with clear shapes, uncluttered background, and subtle color accents with zero text.",
+    "Full-bleed wordless simple flat children's illustration, clean geometric shapes, soft pastel backdrop completely free of any writing or symbols.",
   "pop-art":
-    "Create an image in a bold, playful comic-book flair using bright primary colors and clean outlines suitable for young learners, with zero text.",
+    "Full-bleed wordless playful cartoon illustration, bold clean outlines, bright primary colors, plain background completely free of any writing or symbols.",
   retro:
-    "Design a charming mid-century children's book scene with warm nostalgic color palettes and tactile paper textures, with zero text.",
+    "Full-bleed wordless mid-century picture-book painting, warm nostalgic palette, soft paper texture, plain background completely free of any writing or symbols.",
   fantasy:
-    "Illustrate a whimsical, imaginative scene filled with wonder, vibrant colors, and rich storytelling detail for young children, with zero text.",
+    "Full-bleed wordless whimsical storybook painting, magical warm glow, joyful expressions, clean background completely free of any writing or symbols.",
 };
 
 export interface BlinkshotLessonContext {
@@ -71,6 +89,102 @@ export interface BlinkshotLessonContext {
   storyExcerpt: string;
   contextSummary: string;
   caption: string;
+}
+
+/**
+ * Deterministically strips all quotes, lesson/page numbers, teacher meta-instructions,
+ * and text-bearing classroom props so diffusion models NEVER render banners, signs, or gibberish text.
+ */
+export function sanitizeToWordlessVisualPrompt(raw: string): string {
+  let cleaned = (raw || "")
+    // Remove all straight and curly quotes so FLUX never interprets quoted text as a title/caption
+    .replace(/["'“”‘’«»`]/g, " ")
+    // Remove parenthetical remarks which often contain instructions or answers
+    .replace(/\([^)]*\)/g, " ")
+    // Remove lesson, unit, week, and page prefixes without touching normal words starting with 'p'
+    .replace(/\bpp?\.\s*\d+(?:\s*[-–]\s*\d+)?/gi, " ")
+    .replace(
+      /\b(?:lessons?|aralin|units?|yunit|weeks?|linggo|pages?|pahina|items?|steps?|gawain|parts?|bahagi)\b\s*(?:#\s*)?(?:\d+\b|[ivx]+\b)?\s*[:.\-–—]?/gi,
+      " "
+    )
+    // Remove common pedagogical / instructional prefixes
+    .replace(
+      /\b(?:show and tell|demonstration|practice and drill|play\s*based?|art of questioning|panimula|kuwento|kwento|pagganyak|motivation|lectio|oratio|guide questions?|takdang[- ]aralin)\s*[:.\-–—]?/gi,
+      " "
+    )
+    .replace(
+      /\b(?:the teachers?\s+will\s+(?:show|present|read|ask|guide|model|demonstrate|explain|introduce|discuss)|present\s+real|ipapakita\s+ng\s+guro|ipapakilala\s+ng\s+guro|babasahin\s+ng\s+guro|magpapakita\s+ang\s+guro|tatanungin\s+ng\s+guro|hihingi\s+ang\s+guro)\b/gi,
+      " "
+    )
+    // Replace text-bearing classroom objects with wordless visual objects
+    .replace(
+      /\b(?:flashcards?|worksheets?|worktexts?|notebooks?|textbooks?|storybooks?|books?|signs?|signboards?|banners?|posters?|charts?|labels?|captions?|subtitles?|blackboards?|chalkboards?|whiteboards?|boards?|letters?|alphabets?|words?|sentences?|pangungusap|salita|titik|pantig|patlang)\b/gi,
+      "colorful classroom objects"
+    )
+    // Remove standalone digits/numbers that cause models to paint giant numbers
+    .replace(/\b\d+\b/g, " ")
+    // Remove colons/semicolons/slashes that look like title/subtitle separators
+    .replace(/[:;/\\|]+/g, ", ")
+    .replace(/\s*,\s*,+/g, ", ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (cleaned.length < 12) {
+    cleaned =
+      "Happy young Filipino elementary children exploring nature and learning together in a bright sunlit garden";
+  }
+
+  return cleaned.slice(0, 260).replace(/[,.\s]+$/, "");
+}
+
+function buildOfflineSubjectVisualFallback(
+  subject: string,
+  title: string,
+  hasStory: boolean,
+  rawContext: string
+): string {
+  const subj = subject.toLowerCase();
+  const combined = `${title} ${rawContext}`.toLowerCase();
+
+  if (subj.includes("math")) {
+    return "Cheerful young Filipino kindergarten children sitting together at a warm wooden table grouping colorful wooden blocks, bright red apples, and toy shapes in a sunlit room";
+  }
+  if (subj.includes("science")) {
+    if (/sense|eye|ear|nose|tongue|skin/.test(combined)) {
+      return "Happy young Filipino children outdoors in a sunlit garden smelling colorful flowers, listening to singing birds, and looking at a bright butterfly";
+    }
+    if (/animal|pet|living/.test(combined)) {
+      return "Smiling young Filipino children gently observing friendly farm animals, a puppy, a kitten, and colorful birds in a green sunlit meadow";
+    }
+    if (/plant|tree|leaf|flower/.test(combined)) {
+      return "Joyful young Filipino children watering green plants and blooming yellow flowers in a sunny school garden";
+    }
+    return "Curious young Filipino children exploring nature, green leaves, flowers, and butterflies outdoors in warm morning sunlight";
+  }
+  if (subj.includes("rve")) {
+    if (/jesus|baby|mary|joseph|christmas/.test(combined)) {
+      return "Gentle warm storybook scene of Jesus smiling kindly with happy little children gathered around in a peaceful sunlit meadow with flowers";
+    }
+    return "Kind young Filipino children helping one another, sharing toys with warm smiles in a peaceful sunlit garden";
+  }
+  if (subj.includes("filipino")) {
+    if (/lider|leader/.test(combined)) {
+      return "Helpful young Filipino child leader smiling and guiding happy classmates as they tidy toys and plant flowers together in a sunny courtyard";
+    }
+    if (/sapatos|sinturon|siso/.test(combined)) {
+      return "Smiling young Filipino boy neatly polishing his clean shoes beside his loving mother in a cozy sunlit Filipino home";
+    }
+    if (hasStory) {
+      return "Expressive young Filipino children and friendly animal characters in a vibrant Philippine village garden scene under warm morning sunlight";
+    }
+    return "Happy young Filipino Grade One children smiling and interacting warmly in a cozy sunlit Philippine neighborhood scene";
+  }
+  // Language / default
+  if (/house|home|room|family/.test(combined)) {
+    return "Warm cozy Filipino family living room with happy children tidying cushions and toys beside a sunny window";
+  }
+  const sanitizedTopic = sanitizeToWordlessVisualPrompt(`${title}, ${rawContext}`);
+  return `Cheerful young Filipino children in a warm sunlit scene showing ${sanitizedTopic}`;
 }
 
 export function extractBlinkshotLessonContext(
@@ -170,13 +284,78 @@ export function extractBlinkshotLessonContext(
 
 export function buildBlinkshotPromptFromPlan(plan: LessonPlan): string {
   if (plan.blinkshotPrompt && plan.blinkshotPrompt.trim().length > 10) {
-    return plan.blinkshotPrompt.trim();
+    return sanitizeToWordlessVisualPrompt(plan.blinkshotPrompt);
   }
   const ctx = extractBlinkshotLessonContext(plan);
-  if (ctx.hasStory) {
-    return `Grade 1 children's story scene for "${ctx.storyTitle}": ${ctx.storyExcerpt}. Expressive characters, authentic Philippine setting, clear visual storytelling, no text, no letters`;
+  return buildOfflineSubjectVisualFallback(
+    ctx.subject,
+    ctx.title,
+    ctx.hasStory,
+    ctx.contextSummary
+  );
+}
+
+/**
+ * Uses the built-in Gemini Text AI to translate ANY lesson plan (Filipino, Language, Science, Math, or RVE)
+ * into a pure 1-sentence English visual scene with ZERO titles, quotes, digits, signs, or text-bearing props.
+ */
+export async function synthesizeVisualOnlyPromptWithGemini(
+  plan: LessonPlan,
+  customGeminiKey?: string
+): Promise<string> {
+  const fallback = buildBlinkshotPromptFromPlan(plan);
+  const envKey =
+    typeof process !== "undefined"
+      ? process.env.NEXT_PUBLIC_GEMINI_API_KEY || process.env.GEMINI_API_KEY
+      : undefined;
+  const apiKey = (customGeminiKey || envKey || getInternalGeminiKey() || "").trim();
+  if (!apiKey) return fallback;
+
+  const ctx = extractBlinkshotLessonContext(plan);
+  const prompt = `You write pure WORDLESS picture-book scene descriptions for an AI image generator.
+Convert this ${ctx.gradeLabel} ${ctx.subject} lesson into ONE single vivid English sentence (22 to 36 words) describing ONLY visible characters, physical actions, wordless objects, and setting.
+
+Lesson Topic: ${ctx.title}
+Lesson Context: ${ctx.contextSummary}
+
+STRICT RULES:
+- Output ONLY the single English visual description sentence.
+- Translate any Filipino/Tagalog concepts into English visual actions and objects.
+- Show the children or characters DIRECTLY doing or experiencing the activity in real life (for example, children smelling flowers, washing hands, counting wooden blocks, tidying a room, or helping friends) — NEVER show a teacher holding up photographs, pictures, cards, or charts.
+- NEVER include quotation marks, titles, lesson numbers, digits, words, letters, signs, posters, banners, labels, boards, chalkboards, flashcards, worksheets, or open books with writing.`;
+
+  for (const model of GEMINI_SCENE_MODELS) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: AbortSignal.timeout(8000),
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: {
+              temperature: 0.35,
+              maxOutputTokens: 90,
+            },
+          }),
+        }
+      );
+      if (!res.ok) continue;
+      const data = await res.json();
+      const rawText = (data?.candidates?.[0]?.content?.parts || [])
+        .map((p: { text?: string }) => p.text || "")
+        .join(" ")
+        .trim();
+      if (rawText.length > 20) {
+        return sanitizeToWordlessVisualPrompt(rawText);
+      }
+    } catch {
+      // try next fast text model
+    }
   }
-  return `Grade 1 educational scene for ${ctx.subject} lesson "${ctx.title}": ${ctx.contextSummary}. Clear focal subject, warm natural lighting, authentic details, no text, no letters`;
+
+  return fallback;
 }
 
 export interface BlinkshotGenerationRequest {
@@ -192,7 +371,8 @@ export function buildBlinkshotPayload(input: BlinkshotGenerationRequest) {
     input.style && BLINKSHOT_STYLE_PROMPTS[input.style]
       ? input.style
       : "storybook";
-  const effectivePrompt = `${input.prompt.trim()}. ${BLINKSHOT_STYLE_PROMPTS[styleSlug]}`;
+  const cleanScene = sanitizeToWordlessVisualPrompt(input.prompt);
+  const effectivePrompt = `${cleanScene}. ${BLINKSHOT_STYLE_PROMPTS[styleSlug]}`;
   const seed =
     typeof input.seed === "number"
       ? input.seed
@@ -257,7 +437,6 @@ async function blobToJpegDataUri(blob: Blob): Promise<string | null> {
     }
   }
 
-  // Node.js / non-DOM fallback
   const buf = await blob.arrayBuffer();
   const mime =
     blob.type && blob.type.startsWith("image/") ? blob.type : "image/jpeg";
@@ -272,7 +451,7 @@ async function blobToJpegDataUri(blob: Blob): Promise<string | null> {
   return `data:${mime};base64,${btoa(binary)}`;
 }
 
-async function generateViaHuggingFaceFluxSpace(
+async function generateViaHuggingFaceSpacePool(
   effectivePrompt: string,
   width: number,
   height: number,
@@ -281,15 +460,37 @@ async function generateViaHuggingFaceFluxSpace(
 ): Promise<string | null> {
   const safeSeed = Math.max(0, Math.min(2147483647, Math.floor(Math.abs(seed))));
 
-  for (const spaceUrl of HF_FLUX_SPACE_URLS) {
+  const spaceConfigs: Array<{ url: string; data: unknown[] }> = [
+    {
+      url: "https://black-forest-labs-flux-1-schnell.hf.space",
+      data: [effectivePrompt, safeSeed, false, width, height, steps],
+    },
+    {
+      url: "https://multimodalart-flux-1-merged.hf.space",
+      data: [effectivePrompt, safeSeed, false, width, height, 3.5, 6],
+    },
+    {
+      url: "https://stabilityai-stable-diffusion-3-5-large-turbo.hf.space",
+      data: [
+        effectivePrompt,
+        STRICT_NEGATIVE_TEXT_PROMPT,
+        safeSeed,
+        false,
+        width,
+        height,
+        0,
+        4,
+      ],
+    },
+  ];
+
+  for (const space of spaceConfigs) {
     try {
-      const callRes = await fetch(`${spaceUrl}/gradio_api/call/infer`, {
+      const callRes = await fetch(`${space.url}/gradio_api/call/infer`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        signal: AbortSignal.timeout(20000),
-        body: JSON.stringify({
-          data: [effectivePrompt, safeSeed, false, width, height, steps],
-        }),
+        signal: AbortSignal.timeout(18000),
+        body: JSON.stringify({ data: space.data }),
       });
       if (!callRes.ok) continue;
 
@@ -297,9 +498,9 @@ async function generateViaHuggingFaceFluxSpace(
       if (!callJson?.event_id) continue;
 
       const sseRes = await fetch(
-        `${spaceUrl}/gradio_api/call/infer/${callJson.event_id}`,
+        `${space.url}/gradio_api/call/infer/${callJson.event_id}`,
         {
-          signal: AbortSignal.timeout(35000),
+          signal: AbortSignal.timeout(32000),
         }
       );
       if (!sseRes.ok) continue;
@@ -321,7 +522,7 @@ async function generateViaHuggingFaceFluxSpace(
               if (first?.url && typeof first.url === "string") {
                 imageUrl = first.url;
               } else if (first?.path && typeof first.path === "string") {
-                imageUrl = `${spaceUrl}/gradio_api/file=${first.path}`;
+                imageUrl = `${space.url}/gradio_api/file=${first.path}`;
               }
             } catch {
               // fallback to regex below
@@ -346,7 +547,7 @@ async function generateViaHuggingFaceFluxSpace(
       const jpegUri = await blobToJpegDataUri(blob);
       if (jpegUri) return jpegUri;
     } catch {
-      // Try backup engine
+      // Fail over seamlessly to next independent HF Space
     }
   }
 
@@ -361,6 +562,9 @@ async function generateViaAiHorde(
   effectivePrompt: string
 ): Promise<string | null> {
   try {
+    // AI Horde uses " ### " to separate positive prompt from negative prompt,
+    // and 512x512 <= 20 steps qualifies for the instant anonymous priority queue!
+    const hordePrompt = `${effectivePrompt} ### ${STRICT_NEGATIVE_TEXT_PROMPT}`;
     const startRes = await fetch("https://aihorde.net/api/v2/generate/async", {
       method: "POST",
       headers: {
@@ -370,11 +574,11 @@ async function generateViaAiHorde(
       },
       signal: AbortSignal.timeout(15000),
       body: JSON.stringify({
-        prompt: effectivePrompt,
+        prompt: hordePrompt,
         params: {
-          width: 640,
+          width: 512,
           height: 512,
-          steps: 20,
+          steps: 18,
           n: 1,
         },
         r2: true,
@@ -385,7 +589,7 @@ async function generateViaAiHorde(
     const startData = (await startRes.json()) as { id?: string };
     if (!startData?.id) return null;
 
-    for (let attempt = 0; attempt < 14; attempt++) {
+    for (let attempt = 0; attempt < 15; attempt++) {
       await sleep(2500);
       const statusRes = await fetch(
         `https://aihorde.net/api/v2/generate/status/${startData.id}`,
@@ -439,8 +643,8 @@ export async function generateBlinkshotImage(
 ): Promise<string | null> {
   const payload = buildBlinkshotPayload(input);
 
-  // 1. Primary: Free Keyless FLUX.1-schnell via Hugging Face Space (~4.5s)
-  const hfResult = await generateViaHuggingFaceFluxSpace(
+  // 1. Primary 3-Space Keyless Hugging Face Pool (FLUX.1-schnell -> FLUX.1-merged -> SD 3.5 Turbo)
+  const hfResult = await generateViaHuggingFaceSpacePool(
     payload.effectivePrompt,
     payload.width,
     payload.height,
@@ -449,7 +653,7 @@ export async function generateBlinkshotImage(
   );
   if (hfResult) return hfResult;
 
-  // 2. Automatic Backup: Free Keyless AI Horde Community Cluster
+  // 2. Automatic Backup: Free Keyless AI Horde Priority Queue (512x512)
   const hordeResult = await generateViaAiHorde(payload.effectivePrompt);
   if (hordeResult) return hordeResult;
 
