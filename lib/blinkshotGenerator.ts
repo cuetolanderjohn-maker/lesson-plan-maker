@@ -166,10 +166,17 @@ function buildOfflineSubjectVisualFallback(
     return "Curious young Filipino children exploring nature, green leaves, flowers, and butterflies outdoors in warm morning sunlight";
   }
   if (subj.includes("rve")) {
-    if (/jesus|baby|mary|joseph|christmas/.test(combined)) {
-      return "Gentle warm storybook scene of Jesus smiling kindly with happy little children gathered around in a peaceful sunlit meadow with flowers";
+    if (
+      /\b(?:baby jesus|nativity|mary and joseph|manger|bible story)\b/i.test(
+        combined
+      )
+    ) {
+      return "Gentle warm 2D children's storybook cartoon of Baby Jesus with Mary and Joseph smiling under warm golden morning light, peaceful clean scenery, zero text";
     }
-    return "Kind young Filipino children helping one another, sharing toys with warm smiles in a peaceful sunlit garden";
+    if (/\b(?:school|morning|class|pray|friend|share|kind)\b/i.test(combined)) {
+      return "Cheerful young Filipino elementary children smiling warmly together in a bright sunlit classroom with colorful pencils and school bags, helping each other joyfully, zero text";
+    }
+    return "Kind young Filipino children helping one another and praying joyfully in a peaceful sunlit garden with blooming flowers, zero text";
   }
   if (subj.includes("filipino")) {
     if (/lider|leader/.test(combined)) {
@@ -305,7 +312,8 @@ export function buildBlinkshotPromptFromPlan(plan: LessonPlan): string {
  */
 export async function synthesizeVisualOnlyPromptWithGemini(
   plan: LessonPlan,
-  customGeminiKey?: string
+  customGeminiKey?: string,
+  variationSeed?: number
 ): Promise<string> {
   const fallback = buildBlinkshotPromptFromPlan(plan);
   const envKey =
@@ -316,18 +324,29 @@ export async function synthesizeVisualOnlyPromptWithGemini(
   if (!apiKey) return fallback;
 
   const ctx = extractBlinkshotLessonContext(plan);
+  const framingAngles = [
+    "Show children front-facing looking cheerful and engaged.",
+    "Set the scene in a bright sunlit classroom table with concrete school objects.",
+    "Set the scene in a sunny outdoor school garden with warm morning light.",
+    "Show two classmates cooperating joyfully side by side.",
+  ];
+  const variationHint =
+    typeof variationSeed === "number"
+      ? `\nVariation cue: ${framingAngles[Math.abs(variationSeed) % framingAngles.length]}`
+      : "";
+
   const prompt = `You write pure WORDLESS children's storybook scene descriptions for an AI image generator.
-Convert this ${ctx.gradeLabel} ${ctx.subject} lesson into ONE single clear English visual sentence (20 to 32 words) describing ONLY 1 to 3 cheerful Filipino children, concrete physical objects, a simple real-world action, and a bright setting.
+Convert this ${ctx.gradeLabel} ${ctx.subject} lesson into ONE single clear English visual sentence (20 to 32 words) describing ONLY 1 to 3 cheerful Filipino children facing toward the viewer, concrete physical objects, a simple real-world action, and a bright clean setting.
 
 Lesson Subject: ${ctx.subject}
 Lesson Topic: ${ctx.title}
-Lesson Context: ${ctx.contextSummary}
+Lesson Context: ${ctx.contextSummary}${variationHint}
 
 STRICT RULES:
 - Output ONLY one simple, grounded English visual sentence.
-- Depict 1 to 3 cheerful Filipino children max (NEVER a crowd) with clear joyful faces doing the real-life activity directly (e.g., tidying a sunny bedroom or desk, holding colorful crayons and pencils, counting wooden blocks, smelling garden flowers, helping a friend).
+- Depict 1 to 3 cheerful Filipino children max (NEVER a crowd, NEVER show backs turned to camera, NEVER deformed hands or floating shapes) doing a concrete relatable classroom, family, prayer, or play activity.
 - Translate any Filipino/Tagalog words into clear English visual actions and objects.
-- Keep the scene simple, grounded, and easy to draw — NEVER abstract or surreal scenes, NEVER show a teacher holding up pictures, cards, worksheets, or charts.
+- Keep the scene cheerful, bright, grounded, and easy to illustrate — NEVER abstract or surreal scenes, NEVER show a teacher holding up pictures, cards, worksheets, or charts.
 - NEVER include quotation marks, titles, lesson numbers, digits, words, letters, signs, posters, banners, labels, boards, chalkboards, or open books with writing.`;
 
   for (const model of GEMINI_SCENE_MODELS) {
@@ -341,7 +360,7 @@ STRICT RULES:
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
             generationConfig: {
-              temperature: 0.35,
+              temperature: typeof variationSeed === "number" ? 0.65 : 0.35,
               maxOutputTokens: 90,
             },
           }),
@@ -409,7 +428,10 @@ export function buildBlinkshotPayload(input: BlinkshotGenerationRequest) {
  * into a standard `data:image/jpeg;base64,...` URI so Web Preview, Print PDF,
  * Word (.docx), and SlideBot PowerPoint (.pptx) all embed it seamlessly.
  */
-async function blobToJpegDataUri(blob: Blob): Promise<string | null> {
+async function blobToJpegDataUri(
+  blob: Blob,
+  cropBottomFraction = 0
+): Promise<string | null> {
   if (!blob || blob.size < 100) return null;
 
   if (typeof document !== "undefined" && typeof URL !== "undefined") {
@@ -423,17 +445,22 @@ async function blobToJpegDataUri(blob: Blob): Promise<string | null> {
           try {
             const w = img.naturalWidth || BLINKSHOT_WIDTH;
             const h = img.naturalHeight || BLINKSHOT_HEIGHT;
+            const trimRatio =
+              cropBottomFraction > 0 && cropBottomFraction < 0.25
+                ? cropBottomFraction
+                : 0;
+            const srcH = Math.max(120, Math.round(h * (1 - trimRatio)));
             const canvas = document.createElement("canvas");
             canvas.width = w;
-            canvas.height = h;
+            canvas.height = srcH;
             const ctx = canvas.getContext("2d");
             if (!ctx) {
               resolve(null);
               return;
             }
             ctx.fillStyle = "#FFFFFF";
-            ctx.fillRect(0, 0, w, h);
-            ctx.drawImage(img, 0, 0, w, h);
+            ctx.fillRect(0, 0, w, srcH);
+            ctx.drawImage(img, 0, 0, w, srcH, 0, 0, w, srcH);
             resolve(canvas.toDataURL("image/jpeg", 0.92));
           } catch {
             resolve(null);
@@ -514,13 +541,16 @@ async function generateViaHuggingFaceSpacePool(
       const sseRes = await fetch(
         `${space.url}/gradio_api/call/infer/${callJson.event_id}`,
         {
-          signal: AbortSignal.timeout(32000),
+          signal: AbortSignal.timeout(18000),
         }
       );
       if (!sseRes.ok) continue;
 
       const sseText = await sseRes.text();
-      if (/event:\s*error/i.test(sseText)) continue;
+      if (/event:\s*error/i.test(sseText)) {
+        if (/ZeroGPU|quota/i.test(sseText)) break;
+        continue;
+      }
 
       let imageUrl = "";
       const lines = sseText.split(/\r?\n/);
@@ -629,12 +659,54 @@ export function setCachedLessonIllustration(cacheKey: string, dataUri: string): 
   }
 }
 
+async function generateViaPollinations(
+  effectivePrompt: string,
+  width: number,
+  height: number,
+  seed: number
+): Promise<string | null> {
+  const safeSeed = Math.max(
+    1,
+    Math.min(999999, Math.abs(Math.floor(seed)) || 42)
+  );
+  const cleanPrompt = effectivePrompt.replace(/\s+/g, " ").trim().slice(0, 420);
+
+  const attempts: Array<{ model: string; seed: number }> = [
+    { model: "sana", seed: safeSeed },
+    { model: "turbo", seed: ((safeSeed + 137) % 999999) + 1 },
+  ];
+
+  for (const attempt of attempts) {
+    try {
+      const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(
+        cleanPrompt
+      )}?model=${attempt.model}&width=${width}&height=${height}&nologo=true&safe=true&seed=${attempt.seed}`;
+      const res = await fetch(url, {
+        signal: AbortSignal.timeout(22000),
+      });
+      if (!res.ok) continue;
+
+      const contentType = (res.headers.get("content-type") || "").toLowerCase();
+      if (!contentType.startsWith("image/")) continue;
+
+      const blob = await res.blob();
+      if (!blob || blob.size < 2500) continue;
+
+      const uri = await blobToJpegDataUri(blob, 0.065);
+      if (uri) return uri;
+    } catch {
+      // try next Pollinations variant
+    }
+  }
+
+  return null;
+}
+
 async function generateViaAiHorde(
   effectivePrompt: string,
   seed: number
 ): Promise<string | null> {
-  // Never use unpinned random SD 1.5 workers (which cause blurry hallucinations).
-  // Use Dreamshaper / 526Mix-Animated (5 kudos, clean 2D storybook cartoon when led by 2D style + adult negative guard).
+  // Use curated fast 2D anime/cartoon/storybook checkpoints (5 kudos, queue bailout when congested).
   const candidateConfigs: Array<{
     models: string[];
     width: number;
@@ -644,12 +716,19 @@ async function generateViaAiHorde(
     maxPolls: number;
   }> = [
     {
-      models: ["Dreamshaper", "526Mix-Animated", "AnyLoRA", "Deliberate"],
+      models: [
+        "Flat-2D Animerge",
+        "ToonYou",
+        "NeverEnding Dream",
+        "Dreamlike Diffusion",
+        "AnyLoRA",
+        "Anything Diffusion",
+      ],
       width: 512,
       height: 384,
       steps: 18,
       cfg_scale: 7,
-      maxPolls: 5,
+      maxPolls: 4,
     },
   ];
 
@@ -712,7 +791,7 @@ async function generateViaAiHorde(
           typeof statusData.queue_position === "number" &&
           statusData.queue_position > 80
         ) {
-          // Public queue is heavily backed up (~5+ min); hand off immediately instead of stalling the user
+          // Public queue is heavily backed up; bail out cleanly instead of stalling
           break;
         }
         if (statusData.done && statusData.generations?.[0]?.img) {
@@ -739,133 +818,6 @@ async function generateViaAiHorde(
       }
     } catch {
       // Try next curated Horde config
-    }
-  }
-
-  return null;
-}
-
-async function generateViaSubnpFlux(
-  effectivePrompt: string
-): Promise<string | null> {
-  for (const model of ["flux", "turbo"] as const) {
-    try {
-      const res = await fetch("https://subnp.com/api/free/generate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: AbortSignal.timeout(14000),
-        body: JSON.stringify({
-          model,
-          prompt: effectivePrompt,
-        }),
-      });
-      if (!res.ok) continue;
-      const sseText = await res.text();
-      const urlMatch = sseText.match(/https?:\/\/[^"\s\\]+/);
-      if (!urlMatch?.[0]) continue;
-      const imgRes = await fetch(urlMatch[0], {
-        signal: AbortSignal.timeout(12000),
-      });
-      if (!imgRes.ok) continue;
-      const uri = await blobToJpegDataUri(await imgRes.blob());
-      if (uri) return uri;
-    } catch {
-      // try next zero-GPU mirror model
-    }
-  }
-  return null;
-}
-
-function sanitizeWordlessSvg(raw: string): string | null {
-  if (!raw) return null;
-  const fenced = raw.match(/```(?:svg|xml|html)?\s*([\s\S]*?)```/i);
-  const candidate = fenced?.[1] || raw;
-  const match = candidate.match(/<svg[\s\S]*<\/svg>/i);
-  if (!match) return null;
-  let svg = match[0]
-    .replace(/<script[\s\S]*?<\/script>/gi, "")
-    .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, "")
-    .replace(/<text[\s\S]*?<\/text>/gi, "")
-    .replace(/<tspan[\s\S]*?<\/tspan>/gi, "")
-    .replace(/<text[^>]*\/>/gi, "");
-
-  if (!/viewBox\s*=/i.test(svg)) {
-    svg = svg.replace(/<svg/i, '<svg viewBox="0 0 1024 768"');
-  }
-  if (!/xmlns\s*=/i.test(svg)) {
-    svg = svg.replace(/<svg/i, '<svg xmlns="http://www.w3.org/2000/svg"');
-  }
-  return svg;
-}
-
-async function generateGeminiStorybookVectorFallback(
-  effectivePrompt: string,
-  customGeminiKey?: string,
-  seed = 1
-): Promise<string | null> {
-  const envKey =
-    typeof process !== "undefined"
-      ? process.env.NEXT_PUBLIC_GEMINI_API_KEY || process.env.GEMINI_API_KEY
-      : undefined;
-  const apiKey = (customGeminiKey || envKey || getInternalGeminiKey() || "").trim();
-  if (!apiKey) return null;
-
-  const palettes = [
-    "warm morning sunlight gold (#FEF3C7), soft sky blue (#BAE6FD), sage green (#86EFAC), coral (#FB7185)",
-    "soft pastel peach (#FFEDD5), meadow mint (#D1FAE5), sky blue (#E0F2FE), sunny amber (#FBBF24)",
-    "warm lavender sky (#EDE9FE), cream glow (#FFFBEB), leaf green (#4ADE80), warm terracotta (#F97316)",
-  ];
-  const paletteChoice = palettes[Math.abs(seed) % palettes.length];
-
-  const prompt = `Create a warm, expressive, layered 2D children's storybook SVG illustration (viewBox="0 0 1024 768") depicting this exact scene:
-${effectivePrompt}
-
-Design requirements:
-- Palette accents: ${paletteChoice}
-- Use rich linearGradient/radialGradient backgrounds, soft layered scenery (sunbeams, rounded clouds/trees or sunlit classroom/home furniture), and 2 to 3 expressive Filipino children with round smiling faces, joyful eyes, natural proportional arms/hands, and lesson-specific props.
-- STRICTLY NO <text>, NO <tspan>, NO letters, NO numbers, NO signs, NO captions anywhere inside the SVG.
-- Variation seed #${seed}: compose an appealing storybook framing.
-- Output ONLY valid <svg viewBox="0 0 1024 768" xmlns="http://www.w3.org/2000/svg">...</svg> code.`;
-
-  for (const model of GEMINI_SCENE_MODELS) {
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          signal: AbortSignal.timeout(16000),
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: {
-              temperature: 0.55,
-              maxOutputTokens: 3200,
-            },
-          }),
-        }
-      );
-      if (!res.ok) continue;
-      const data = await res.json();
-      const rawText = (data?.candidates?.[0]?.content?.parts || [])
-        .map((p: { text?: string }) => p.text || "")
-        .join("");
-      const cleanSvg = sanitizeWordlessSvg(rawText);
-      if (!cleanSvg || cleanSvg.length < 300) continue;
-
-      if (typeof document !== "undefined" && typeof Blob !== "undefined") {
-        const svgBlob = new Blob([cleanSvg], { type: "image/svg+xml;charset=utf-8" });
-        const jpegUri = await blobToJpegDataUri(svgBlob);
-        if (jpegUri && jpegUri.startsWith("data:image/jpeg")) {
-          return jpegUri;
-        }
-      }
-
-      if (typeof Buffer !== "undefined") {
-        return `data:image/svg+xml;base64,${Buffer.from(cleanSvg, "utf8").toString("base64")}`;
-      }
-      return `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(cleanSvg)))}`;
-    } catch {
-      // try next Gemini model
     }
   }
 
@@ -908,14 +860,19 @@ export async function generateBlinkshotImage(
       return hfResult;
     }
 
-    // 2. Independent ZeroGPU-Free FLUX Mirror
-    const subnpResult = await generateViaSubnpFlux(payload.effectivePrompt);
-    if (subnpResult) {
-      setCachedLessonIllustration(cacheKey, subnpResult);
-      return subnpResult;
+    // 2. Keyless Fast CORS Image Engine (Pollinations sana/turbo, zero API key, bottom badge trimmed)
+    const pollinationsResult = await generateViaPollinations(
+      payload.effectivePrompt,
+      payload.width,
+      payload.height,
+      payload.seed
+    );
+    if (pollinationsResult) {
+      setCachedLessonIllustration(cacheKey, pollinationsResult);
+      return pollinationsResult;
     }
 
-    // 3. Curated Clean Backup: Fast Dreamshaper / 526Mix-Animated on AI Horde
+    // 3. Curated Clean Backup: Fast 2D Cartoon Checkpoints on AI Horde
     const hordeResult = await generateViaAiHorde(
       payload.effectivePrompt,
       payload.seed
@@ -923,16 +880,6 @@ export async function generateBlinkshotImage(
     if (hordeResult) {
       setCachedLessonIllustration(cacheKey, hordeResult);
       return hordeResult;
-    }
-
-    // 4. Guaranteed Built-In Fallback: Gemini Wordless Storybook Illustrator (never leaves RVE blank)
-    const vectorResult = await generateGeminiStorybookVectorFallback(
-      payload.effectivePrompt,
-      input.apiKey,
-      payload.seed
-    );
-    if (vectorResult) {
-      return vectorResult;
     }
 
     return null;

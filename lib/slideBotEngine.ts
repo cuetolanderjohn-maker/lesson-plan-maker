@@ -385,6 +385,144 @@ function cleanLine(text: string, maxLen = 150): string {
   return cleaned.slice(0, maxLen - 1).trim() + "…";
 }
 
+function normalizePageRefsForStudents(text: string, isFilipino: boolean): string {
+  const wordPlural = isFilipino ? "Pahina" : "Pages";
+  const wordSingle = isFilipino ? "Pahina" : "Page";
+  return text
+    .replace(/\bpp\.\s*(\d+(?:\s*[-–&]\s*\d+)?)/gi, `${wordPlural} $1`)
+    .replace(/\bp\.\s*(\d+(?:\s*[-–&]\s*\d+)?)/gi, `${wordSingle} $1`)
+    .replace(/\(\s*(Pages?\s+\d+(?:\s*[-–&]\s*\d+)?)\s*\)/gi, "on $1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function splitSentencesSafely(text: string): string[] {
+  const protectedDot = "\uE000";
+  const masked = text
+    .replace(
+      /\b(pp|p|e\.g|i\.e|mr|mrs|ms|dr|sr|jr|st|no|vs|fig|vol|ex)\./gi,
+      (_m, abbr) => `${abbr}${protectedDot}`
+    )
+    .replace(/\b([A-Za-z0-9])\.(?=\s)/g, `$1${protectedDot}`);
+
+  return masked
+    .split(/(?<=[.?!;])\s+/)
+    .map((s) => s.replace(/\uE000/g, ".").trim())
+    .filter((s) => s.length > 4);
+}
+
+/**
+ * Rewrites teacher-plan instructions ("The teacher will show...", "Show and Tell:", "(pp. 133-134)")
+ * into warm, clear, student-facing classroom presentation prompts without inventing new facts.
+ */
+export function toStudentFacingClassroomText(
+  raw: string,
+  isFilipino: boolean,
+  role: "objective" | "warmup" | "concept" | "activity" | "wrapup" = "concept"
+): string {
+  let text = stripAnswerHints(raw || "")
+    .replace(/^[\-\*•\d]+[\.\)]\s*/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!text) return "";
+
+  text = normalizePageRefsForStudents(text, isFilipino);
+
+  if (isFilipino) {
+    text = text
+      .replace(
+        /^(?:panimula|pagganyak|pagtalakay|pagpapalalim|unang gawain|gawain(?:\s*\d+)?|kuwento|kwento)\s*[:–—-]\s*/i,
+        ""
+      )
+      .replace(
+        /^(?:ipapakita|ipapakilala)\s+ng\s+guro\s+(?:sa\s+mga\s+(?:bata|mag-aaral)\s+)?(?:ang\s+)?/i,
+        "Tingnan natin ang "
+      )
+      .replace(
+        /^(?:ibabahagi|babasahin|ikukuwento)\s+ng\s+guro\s+(?:ang\s+)?/i,
+        "Pakinggan at alamin natin ang "
+      )
+      .replace(
+        /^(?:ipapaliwanag|tatalakayin|itatalakay)\s+ng\s+guro\s+(?:ang\s+|kung\s+)?/i,
+        "Pag-aralan natin ang "
+      )
+      .replace(
+        /^(?:tatanungin|gagabayan|ipagagawa|hihikayatin)\s+ng\s+guro\s+(?:ang\s+mga\s+(?:bata|mag-aaral)\s+(?:na\s+|kung\s+)?)?/i,
+        "Sagutin at gawin natin: "
+      )
+      .replace(/\b(?:ang mga mag-aaral|ng mga mag-aaral|ang mga bata|ng mga bata)\b/gi, "tayo")
+      .trim();
+
+    if (
+      role === "objective" &&
+      /^(?:natutukoy|naipakikita|nakikilala|nagagamit|nabibigkas|naisusulat|nasasabi|naiisa-isa)/i.test(
+        text
+      )
+    ) {
+      text = `Matututuhan natin: ${text.charAt(0).toLowerCase()}${text.slice(1)}`;
+    }
+  } else {
+    text = text
+      .replace(
+        /^(?:show\s+and\s+tell|demonstration|practice\s+and\s+drill|play\s*based?(?:\s*\([^)]*\))?|art\s+of\s+questioning|sharing\s+the\s+message|lectio|oratio|contemplatio|communicatio|input\/?\s*deepening|further\s+discussion|worktext\s+activity(?:\s*[a-z](?:\s*(?:&|and)\s*[a-z])?)?|seatwork|review)\s*[:–—-]\s*/i,
+        ""
+      )
+      .replace(/^[A-Z]\.\s+(?=[A-Z])/, "")
+      .replace(
+        /^the\s+teachers?\s+will\s+(?:show|present)\s+(?:the\s+(?:students|learners|pupils|children)\s+)?(?:pictures?\s+of\s+)?/i,
+        "Let's look at "
+      )
+      .replace(
+        /^the\s+teachers?\s+will\s+(?:model|demonstrate)\s+(?:using\s+|how\s+to\s+)?/i,
+        "Let's practice "
+      )
+      .replace(
+        /^the\s+teachers?\s+will\s+(?:ask|guide|invite|encourage|lead)\s+(?:the\s+)?(?:students|learners|pupils|children)\s+(?:to\s+|in\s+)?/i,
+        "Together, let's "
+      )
+      .replace(
+        /^the\s+teachers?\s+will\s+(?:read|share|tell)\s+/i,
+        "Let's listen to "
+      )
+      .replace(
+        /^the\s+teachers?\s+will\s+(?:explain|discuss|talk\s+about)\s+(?:how\s+|that\s+)?/i,
+        "Let's discover "
+      )
+      .replace(
+        /^the\s+teachers?\s+will\s+(?:recap|review|remind)\s+(?:the\s+(?:students|learners|pupils|children)\s+)?(?:about\s+|the\s+importance\s+of\s+|that\s+)?/i,
+        "Remember: "
+      )
+      .replace(
+        /^the\s+teachers?\s+will\s+pass\s+/i,
+        "Let's pass "
+      )
+      .replace(/^the\s+teachers?\s+will\s+/i, "Together, we will ")
+      .replace(
+        /^(?:remind|tell|encourage|guide|allow|let|have|ask)\s+(?:the\s+)?(?:students|learners|pupils|children)\s+(?:to\s+|that\s+|how\s+to\s+|in\s+)?/i,
+        role === "wrapup" ? "Remember: " : "Let's "
+      )
+      .replace(/\b(?:the students|the learners|the pupils|the children|learners|students|pupils)\b/gi, "we")
+      .replace(/\band invite each child to\b/gi, "and each of us will")
+      .replace(/\bfor participating actively\b/gi, "for your great teamwork today")
+      .trim();
+
+    if (
+      role === "objective" &&
+      /^(?:identify|count|match|demonstrate|recognize|describe|show|write|color|trace|explain|name|share|use|observe|appreciate|follow|compare|sort|classify)\b/i.test(
+        text
+      )
+    ) {
+      text = `Today we will ${text.charAt(0).toLowerCase()}${text.slice(1)}`;
+    } else if (role === "activity" && /^worktext\s+/i.test(text)) {
+      text = `Open your ${text.charAt(0).toLowerCase()}${text.slice(1)}`;
+    }
+  }
+
+  if (!text) return "";
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 function parseJsonBlock<T>(raw: string): T | null {
   if (!raw) return null;
   try {
@@ -570,34 +708,34 @@ export function buildInitialLessonOutline(
     const wika = plan.subjectMatter.wika?.trim() || "";
     const grade = plan.gradeSection || "Grade 1";
     const allSteps = (plan.procedures?.discussion?.steps || [])
-      .map((s) => cleanLine(s, 135))
+      .map((s) => cleanLine(toStudentFacingClassroomText(s, true, "concept"), 145))
       .filter(Boolean);
     const guideQs = (plan.procedures?.discussion?.guideQuestions || [])
-      .map((q) => cleanLine(q, 130))
+      .map((q) => cleanLine(toStudentFacingClassroomText(q, true, "concept"), 135))
       .filter(Boolean);
     const deepeningQs = (plan.procedures?.discussion?.deepening || [])
-      .map((q) => cleanLine(q, 130))
+      .map((q) => cleanLine(toStudentFacingClassroomText(q, true, "concept"), 135))
       .filter(Boolean);
     const summaryLines = (plan.procedures?.summary || "")
       .split("\n")
-      .map((l) => cleanLine(l, 135))
+      .map((l) => cleanLine(toStudentFacingClassroomText(l, true, "wrapup"), 145))
       .filter(Boolean);
     const formativeLines = (plan.assessment?.formative || "")
       .split("\n")
-      .map((l) => cleanLine(stripAnswerHints(l), 130))
+      .map((l) => cleanLine(toStudentFacingClassroomText(l, true, "activity"), 140))
       .filter(Boolean);
     const summativeLines = (plan.assessment?.summativeItems || [])
-      .map((item) => cleanLine(stripAnswerHints(item), 130))
+      .map((item) => cleanLine(toStudentFacingClassroomText(item, true, "activity"), 140))
       .filter(Boolean);
     const motivationLines = (plan.procedures?.motivation || "")
       .split("\n")
-      .map((l) => cleanLine(l, 125))
+      .map((l) => cleanLine(toStudentFacingClassroomText(l, true, "warmup"), 135))
       .filter(Boolean)
       .slice(0, 4);
 
     const coverContent = [
       `Asignatura: Filipino • ${grade}`,
-      wika ? `Kasanayang Pangwika: ${cleanLine(wika, 110)}` : "",
+      wika ? `Ating Tatalakayin: ${cleanLine(wika, 110)}` : "Maligayang Pagdating sa Klase!",
     ]
       .filter(Boolean)
       .join("\n");
@@ -606,32 +744,37 @@ export function buildInitialLessonOutline(
       (plan.objectives || [])
         .filter(Boolean)
         .slice(0, 4)
-        .map((o) => cleanLine(o, 130))
-        .join("\n") || `Mauunawaan ang aralin tungkol sa ${title}.`;
+        .map((o) => cleanLine(toStudentFacingClassroomText(o, true, "objective"), 140))
+        .join("\n") || `Mauunawaan natin ngayon ang aralin tungkol sa ${title}.`;
 
     const warmUpContent =
-      motivationLines.join("\n") || `Pagmasdan ang larawan tungkol sa ${title}.`;
+      motivationLines.join("\n") || `Pagmasdan natin ang larawan at pag-isipan ang tungkol sa ${title}.`;
 
     const activity1Content =
       formativeLines.slice(0, 4).join("\n") ||
       allSteps.slice(-2).join("\n") ||
-      `Gawain sa klase tungkol sa ${wika || title}.`;
+      `Sabay nating gawin ang gawain tungkol sa ${wika || title}.`;
 
     const summativeTitleLine = plan.assessment?.summativeInstruction
-      ? cleanLine(plan.assessment.summativeInstruction.split("\n")[0], 85)
-      : "Ikalawang Gawain: Subukan Natin!";
+      ? cleanLine(
+          toStudentFacingClassroomText(plan.assessment.summativeInstruction.split("\n")[0], true, "activity"),
+          85
+        )
+      : "Oras na para Magsanay!";
 
     const activity2Content =
-      summativeLines.slice(0, 5).join("\n") ||
-      `Sagutan ang pagsasanay tungkol sa ${wika || title}.`;
+      summativeLines.slice(0, 4).join("\n") ||
+      `Sagutan natin nang buong husay ang pagsasanay tungkol sa ${wika || title}.`;
 
     const wrapUpContent =
       [
         ...summaryLines.slice(0, 3),
-        plan.assignment ? `Takdang-Aralin: ${cleanLine(plan.assignment, 125)}` : "",
+        plan.assignment
+          ? `Gawin sa Bahay: ${cleanLine(toStudentFacingClassroomText(plan.assignment, true, "wrapup"), 130)}`
+          : "",
       ]
         .filter(Boolean)
-        .join("\n") || `Balik-aralan ang ${title} sa bahay.`;
+        .join("\n") || `Ibahagi sa pamilya ang natutuhan tungkol sa ${title}!`;
 
     if (ctx.hasStory) {
       const storySteps = allSteps.filter((s) =>
@@ -839,63 +982,93 @@ export function buildInitialLessonOutline(
     const motivationQuestions: string[] = [];
     let inGuideSection = false;
     for (const line of rawMotivationLines) {
-      if (/^guide questions?\s*:?/i.test(line)) {
+      if (/guide questions?\s*:?/i.test(line)) {
         inGuideSection = true;
         continue;
       }
-      if (inGuideSection || /\?$/.test(line)) {
-        motivationQuestions.push(cleanLine(line, 130));
+      const studentLine = cleanLine(
+        toStudentFacingClassroomText(line, false, "warmup"),
+        140
+      );
+      if (!studentLine) continue;
+      if (inGuideSection || /\?$/.test(studentLine)) {
+        motivationQuestions.push(studentLine);
       } else {
-        warmUpLines.push(cleanLine(line, 125));
+        warmUpLines.push(studentLine);
       }
     }
 
     const questionLines: string[] = [];
     for (const s of strategies) {
       for (const q of s.questions || []) {
-        if (q.trim()) questionLines.push(cleanLine(q, 130));
+        const cq = cleanLine(toStudentFacingClassroomText(q, false, "concept"), 140);
+        if (cq) questionLines.push(cq);
       }
     }
     for (const mq of motivationQuestions) {
       if (!questionLines.includes(mq)) questionLines.push(mq);
     }
     for (const med of plan.adidse?.meditatio || []) {
-      const cm = cleanLine(med, 130);
+      const cm = cleanLine(toStudentFacingClassroomText(med, false, "concept"), 140);
       if (cm && !questionLines.includes(cm)) questionLines.push(cm);
     }
 
-    const strategyBlocks = strategies.map((s) => ({
-      title: s.title ? cleanLine(s.title, 75) : "",
-      line:
-        s.title && s.instructions
-          ? cleanLine(`${s.title}: ${s.instructions}`, 135)
-          : cleanLine(s.instructions || s.title || "", 135),
-      instructions: cleanLine(s.instructions || "", 135),
-    }));
+    const cleanStrategyHeading = (rawTitle?: string): string => {
+      if (!rawTitle) return "";
+      const cleaned = rawTitle
+        .replace(
+          /^(?:show\s+and\s+tell|demonstration|practice\s+and\s+drill|play\s*based?|art\s+of\s+questioning)/i,
+          ""
+        )
+        .replace(/^\(([^)]+)\)$/, "$1")
+        .trim();
+      if (!cleaned) return "";
+      return cleanLine(cleaned.charAt(0).toUpperCase() + cleaned.slice(1), 75);
+    };
+
+    const strategyBlocks = strategies.map((s) => {
+      const studentInstr = cleanLine(
+        toStudentFacingClassroomText(s.instructions || "", false, "concept"),
+        145
+      );
+      const niceHeading = cleanStrategyHeading(s.title);
+      return {
+        title: niceHeading,
+        line: studentInstr || niceHeading,
+        instructions: studentInstr,
+      };
+    });
 
     const assessmentItems = (
       plan.assessment?.length ? plan.assessment : plan.adidse?.evaluation || []
     )
-      .map((item) => cleanLine(stripAnswerHints(item), 130))
+      .map((item) => cleanLine(toStudentFacingClassroomText(item, false, "activity"), 145))
       .filter(Boolean);
 
-    const coverContent = `Subject: ${plan.subject} • ${grade}`;
+    const coverContent = `Welcome to Class! • ${plan.subject} (${grade})`;
 
     const objectivesContent =
       (plan.objectives || [])
         .filter(Boolean)
         .slice(0, 4)
-        .map((o) => cleanLine(o, 130))
-        .join("\n") || `Explore and understand ${title}.`;
+        .map((o) => cleanLine(toStudentFacingClassroomText(o, false, "objective"), 145))
+        .join("\n") || `Today we will explore and understand ${title}.`;
 
     const warmUpContent =
-      (warmUpLines.length > 0 ? warmUpLines : rawMotivationLines.map((l) => cleanLine(l, 125)))
+      (warmUpLines.length > 0
+        ? warmUpLines
+        : rawMotivationLines
+            .map((l) => cleanLine(toStudentFacingClassroomText(l, false, "warmup"), 140))
+            .filter(Boolean)
+      )
         .slice(0, 4)
-        .join("\n") || `Observe and explore ${title}.`;
+        .join("\n") || `Let's look around and explore ${title} together!`;
 
     const guidedActivityLines = [
       ...strategyBlocks
-        .map((b) => stripAnswerHints(b.instructions || b.line))
+        .map((b) =>
+          cleanLine(toStudentFacingClassroomText(b.instructions || b.line, false, "activity"), 145)
+        )
         .filter(Boolean)
         .slice(0, 2),
       ...(assessmentItems.length > 2 ? [assessmentItems[0]] : []),
@@ -905,30 +1078,40 @@ export function buildInitialLessonOutline(
 
     const wrapUpContent =
       [
-        plan.closure ? cleanLine(plan.closure, 135) : "",
-        ...(plan.adidse?.synthesis || []).slice(0, 2).map((s) => cleanLine(s, 130)),
-        plan.assignment ? `Take-Home Task: ${cleanLine(plan.assignment, 125)}` : "",
+        plan.closure
+          ? cleanLine(toStudentFacingClassroomText(plan.closure, false, "wrapup"), 145)
+          : "",
+        ...(plan.adidse?.synthesis || [])
+          .slice(0, 2)
+          .map((s) => cleanLine(toStudentFacingClassroomText(s, false, "wrapup"), 140)),
+        plan.assignment
+          ? `Take-Home Task: ${cleanLine(toStudentFacingClassroomText(plan.assignment, false, "wrapup"), 135)}`
+          : "",
       ]
         .filter(Boolean)
         .slice(0, 4)
-        .join("\n") || `Review ${title} at home with your family.`;
+        .join("\n") || `Remember what we learned about ${title} today!`;
 
     if (ctx.hasStory) {
       const storyPart1 = [
-        plan.adidse?.lectio ? cleanLine(plan.adidse.lectio, 135) : "",
+        plan.adidse?.lectio
+          ? cleanLine(toStudentFacingClassroomText(plan.adidse.lectio, false, "concept"), 145)
+          : "",
         strategyBlocks[0]?.instructions || "",
         ...(plan.illustrationPanels || [])
           .slice(0, 2)
-          .map((p) => cleanLine(p, 125)),
+          .map((p) => cleanLine(toStudentFacingClassroomText(p, false, "concept"), 135)),
       ]
         .filter(Boolean)
         .slice(0, 4);
 
       const storyPart2 = [
-        plan.adidse?.oratio ? cleanLine(plan.adidse.oratio, 135) : "",
+        plan.adidse?.oratio
+          ? cleanLine(toStudentFacingClassroomText(plan.adidse.oratio, false, "concept"), 145)
+          : "",
         strategyBlocks[1]?.instructions || "",
         plan.adidse?.inputDeepening
-          ? cleanLine(plan.adidse.inputDeepening, 135)
+          ? cleanLine(toStudentFacingClassroomText(plan.adidse.inputDeepening, false, "concept"), 145)
           : "",
       ]
         .filter(Boolean)
@@ -936,10 +1119,10 @@ export function buildInitialLessonOutline(
 
       const lessonContextLines = [
         plan.adidse?.furtherDiscussion
-          ? cleanLine(plan.adidse.furtherDiscussion, 135)
+          ? cleanLine(toStudentFacingClassroomText(plan.adidse.furtherDiscussion, false, "concept"), 145)
           : "",
         plan.learningCompetencies
-          ? cleanLine(plan.learningCompetencies, 135)
+          ? cleanLine(toStudentFacingClassroomText(plan.learningCompetencies, false, "concept"), 145)
           : "",
         ...strategyBlocks.map((b) => b.line),
       ]
@@ -962,7 +1145,7 @@ export function buildInitialLessonOutline(
         {
           page: 3,
           theme: "Warm-Up",
-          title: "Look and Wonder!",
+          title: "Look, Sing & Wonder!",
           content: warmUpContent,
         },
         {
@@ -971,47 +1154,47 @@ export function buildInitialLessonOutline(
           title: `Story Time: ${title}`,
           content:
             storyPart1.join("\n") ||
-            `Introduce the characters and beginning of the story in ${title}.`,
+            `Let's meet the characters and hear how the story in ${title} begins!`,
         },
         {
           page: 5,
           theme: "Story Part 2",
-          title: "Key Events & Meaning of the Story",
+          title: "What Happened in the Story?",
           content:
             storyPart2.join("\n") ||
-            `Discuss what happened in the story and the lesson we learn from ${title}.`,
+            `Let's talk about what happened and the good lesson from ${title}.`,
         },
         {
           page: 6,
           theme: "Lesson Context",
-          title: "Understanding the Lesson",
+          title: "Key Ideas to Remember",
           content:
             lessonContextLines.join("\n") ||
-            `Connect the story to our key classroom concepts in ${title}.`,
+            `Let's connect the story to how we act kindly every day.`,
         },
         {
           page: 7,
           theme: "Guide Questions",
-          title: "Let's Talk Together!",
+          title: "Let's Talk & Share Together!",
           content:
             questionLines.slice(0, 5).join("\n") ||
-            `Who are the characters in ${title}, and how can we apply what we learned?`,
+            `Who are the characters in ${title}, and what can we learn from them?`,
         },
         {
           page: 8,
           theme: "Classroom Activity 1",
-          title: "Guided Class Activity",
+          title: "Let's Try It Together!",
           content:
             guidedActivityLines.join("\n") ||
-            `Participate in our guided group activity about ${title}.`,
+            `Let's do our fun class activity together for ${title}.`,
         },
         {
           page: 9,
           theme: "Classroom Activity 2",
-          title: "Practice & Seatwork",
+          title: "Your Turn to Shine!",
           content:
-            assessmentItems.slice(0, 5).join("\n") ||
-            `Complete the practice activity on ${title}.`,
+            assessmentItems.slice(0, 4).join("\n") ||
+            `Now let's complete our practice page on ${title}.`,
         },
         {
           page: 10,
@@ -1024,7 +1207,7 @@ export function buildInitialLessonOutline(
       const concept1Lines = [
         strategyBlocks[0]?.instructions || strategyBlocks[0]?.line || "",
         plan.learningCompetencies
-          ? cleanLine(plan.learningCompetencies, 135)
+          ? cleanLine(toStudentFacingClassroomText(plan.learningCompetencies, false, "concept"), 145)
           : "",
       ]
         .filter(Boolean)
@@ -1032,14 +1215,18 @@ export function buildInitialLessonOutline(
 
       const concept2Lines = [
         strategyBlocks[1]?.instructions || strategyBlocks[1]?.line || "",
-        ...(plan.objectives || []).slice(0, 2).map((o) => cleanLine(o, 130)),
+        ...(plan.objectives || [])
+          .slice(0, 2)
+          .map((o) => cleanLine(toStudentFacingClassroomText(o, false, "objective"), 140)),
       ]
         .filter(Boolean)
         .slice(0, 4);
 
       const deepeningLines = [
         strategyBlocks[2]?.instructions || strategyBlocks[2]?.line || "",
-        plan.closure ? cleanLine(plan.closure, 135) : "",
+        plan.closure
+          ? cleanLine(toStudentFacingClassroomText(plan.closure, false, "wrapup"), 145)
+          : "",
       ]
         .filter(Boolean)
         .slice(0, 4);
@@ -1060,32 +1247,32 @@ export function buildInitialLessonOutline(
         {
           page: 3,
           theme: "Warm-Up",
-          title: "Look and Wonder!",
+          title: "Look, Sing & Wonder!",
           content: warmUpContent,
         },
         {
           page: 4,
           theme: "Lesson Context: Concept 1",
-          title: strategyBlocks[0]?.title || `Exploring ${title}`,
+          title: strategyBlocks[0]?.title || `Let's Explore ${title}`,
           content:
             concept1Lines.join("\n") ||
-            `Explore the main concept and examples of ${title}.`,
+            `Let's explore the main ideas and examples of ${title}.`,
         },
         {
           page: 5,
           theme: "Lesson Context: Concept 2",
-          title: strategyBlocks[1]?.title || "Demonstration & Key Ideas",
+          title: strategyBlocks[1]?.title || "Let's Practice Together!",
           content:
             concept2Lines.join("\n") ||
-            `Practice identifying and demonstrating key ideas in ${title}.`,
+            `Let's look at examples and practice together for ${title}.`,
         },
         {
           page: 6,
           theme: "Deepening & Examples",
-          title: strategyBlocks[2]?.title || "Real-Life Application",
+          title: strategyBlocks[2]?.title || "Using This Every Day",
           content:
             deepeningLines.join("\n") ||
-            `Apply what we learned about ${title} to everyday classroom situations.`,
+            `How can we use what we learned about ${title} every day?`,
         },
         {
           page: 7,
@@ -1098,23 +1285,23 @@ export function buildInitialLessonOutline(
         {
           page: 8,
           theme: "Classroom Activity 1",
-          title: "Guided Class Activity",
+          title: "Let's Do It Together!",
           content:
             guidedActivityLines.join("\n") ||
-            `Join our hands-on class activity for ${title}.`,
+            `Let's join our hands-on class activity for ${title}.`,
         },
         {
           page: 9,
           theme: "Classroom Activity 2",
-          title: "Individual Practice",
+          title: "Your Turn to Shine!",
           content:
-            assessmentItems.slice(0, 5).join("\n") ||
-            `Complete our classroom worksheet on ${title}.`,
+            assessmentItems.slice(0, 4).join("\n") ||
+            `Now let's complete our practice sheet on ${title}.`,
         },
         {
           page: 10,
           theme: "Wrap-Up & Assignment",
-          title: "Wrap-Up & Take-Home Task",
+          title: "Remember & Practice at Home",
           content: wrapUpContent,
         },
       ];
@@ -1207,6 +1394,89 @@ ${feedback}`;
   });
 }
 
+/**
+ * Uses Gemini Text AI to polish the classroom slide outline so every slide reads naturally
+ * TO the Kinder 2 / Grade 1 students sitting in class — zero teacher script ("The teacher will..."),
+ * zero broken abbreviations, and strictly zero hallucinated facts outside the source lesson plan.
+ */
+export async function polishOutlineForStudentsWithAI(
+  currentOutline: SlideBotOutlinePage[],
+  plan: LessonPlan,
+  customApiKey?: string
+): Promise<SlideBotOutlinePage[]> {
+  const apiKey = resolveApiKey(customApiKey);
+  if (!apiKey || currentOutline.length === 0) return currentOutline;
+
+  const isFilipino = plan.templateType === "matatag";
+  const ctx = extractBlinkshotLessonContext(plan);
+  const langRule = isFilipino
+    ? "Write all titles and slide lines in warm, simple, student-friendly Filipino (e.g., 'Ngayong araw, matututuhan natin...', 'Tingnan natin...', 'Buksan ang pahina...')."
+    : "Write all titles and slide lines in warm, simple, student-friendly English (e.g., 'Today we will learn...', 'Let's look at...', 'Open your worktext to Pages...').";
+
+  const prompt = `You are polishing classroom presentation slides for a teacher presenting on screen to ${ctx.gradeLabel} children.
+Transform any stiff lesson-plan notes or teacher instructions ("The teacher will...", "Show and Tell:", "Demonstration:", "Ipapakita ng guro...") into warm, clear, student-facing presentation slides addressed DIRECTLY to the students!
+
+STRICT GROUNDING & ZERO-HALLUCINATION RULES:
+1. Keep the exact same slide count (${currentOutline.length} slides) and exact facts, characters, Bible verses, worktext page numbers, and activities from the lesson.
+2. NEVER invent new stories, fake examples, new Bible verses, or exercises not already present in the outline.
+3. Address the students directly ("Let's...", "We will...", "Look at...", "Can you...", "Your turn:") — NEVER write third-person teacher directions like "The teacher will..." or "Remind the students...".
+4. Write complete, short bullet lines (1 to 4 lines per slide, separated by \\n). Never write "pp." — write "Pages" (or "Pahina").
+5. ${langRule}
+6. ZERO emojis. NEVER reveal quiz/activity answers.
+7. Return ONLY valid JSON: {"pages":[{"page":1,"title":"...","content":"line 1\\nline 2"}]}
+
+Lesson Topic: ${ctx.title} (${ctx.subject})
+Outline to polish:
+${JSON.stringify(
+  currentOutline.map(({ page, theme, title, content }) => ({
+    page,
+    theme,
+    title,
+    content,
+  }))
+)}`;
+
+  const raw = await callGeminiText(prompt, apiKey);
+  const parsed = raw
+    ? parseJsonBlock<{
+        pages: Array<{ page?: number; title?: string; content?: string }>;
+      }>(raw)
+    : null;
+
+  if (!parsed?.pages || !Array.isArray(parsed.pages) || parsed.pages.length === 0) {
+    return currentOutline;
+  }
+
+  return currentOutline.map((prev, idx) => {
+    const match =
+      parsed.pages.find((p) => p.page === prev.page) || parsed.pages[idx];
+    if (!match) return prev;
+    const isQuiz = /quiz|activity|practice|gawain|pagsasanay|pagtataya/i.test(
+      `${prev.theme} ${prev.title}`
+    );
+    const cleanedContent = String(match.content || "")
+      .split("\n")
+      .map((line) => {
+        const base = isQuiz ? stripAnswerHints(line) : line.trim();
+        return toStudentFacingClassroomText(
+          base,
+          isFilipino,
+          isQuiz ? "activity" : "concept"
+        );
+      })
+      .filter(Boolean)
+      .join("\n");
+
+    return {
+      ...prev,
+      title: match.title
+        ? cleanLine(String(match.title), 90)
+        : prev.title,
+      content: cleanedContent || prev.content,
+    };
+  });
+}
+
 function inferLayoutKind(
   page: SlideBotOutlinePage,
   index: number,
@@ -1255,10 +1525,7 @@ function expandBulletsForCards(bullets: string[], targetCount: number): string[]
   }
   const expanded: string[] = [];
   for (const item of clean) {
-    const sentences = item
-      .split(/(?<=[.?!;])\s+/)
-      .map((s) => s.trim())
-      .filter((s) => s.length > 4);
+    const sentences = splitSentencesSafely(item);
     if (sentences.length > 1 && clean.length + expanded.length < targetCount + 1) {
       expanded.push(...sentences);
     } else {
@@ -2158,51 +2425,126 @@ async function renderHighResCanvasSlide(
     drawDoodleDot(ctx, 1562, 770, 28, scheme.secondary);
     drawStarburst(ctx, 1865, 735, 146, 58, 9, scheme.primary, -0.1);
   } else if (designPage.layoutKind === "activity-grid") {
-    // 2x2 Illustrated Classroom Activity Grid matching 10.jpg!
+    // Adaptive Illustrated Classroom Activity Grid (1, 2, or 2x2 balanced layout)
     ctx.fillStyle = inkColor;
-    ctx.font = `900 64px ${font.titleFont}`;
+    ctx.font = `900 62px ${font.titleFont}`;
     ctx.textBaseline = "top";
     const hLines = wrapCanvasLines(ctx, designPage.title.toUpperCase(), 1560).slice(0, 1);
-    ctx.fillText(hLines[0] || designPage.title.toUpperCase(), 130, 96);
+    ctx.fillText(hLines[0] || designPage.title.toUpperCase(), 130, 92);
 
     const tasks = expandBulletsForCards(designPage.bullets, 4);
-    const subLabels = isFilipinoSlide
-      ? ["GAWAIN 1", "GAWAIN 2", "GAWAIN 3", "GAWAIN 4"]
-      : ["STEP 1", "STEP 2", "STEP 3", "STEP 4"];
+    const subLabels =
+      tasks.length === 1
+        ? isFilipinoSlide
+          ? ["GAWAIN NATIN"]
+          : ["OUR ACTIVITY"]
+        : isFilipinoSlide
+        ? ["GAWAIN 1", "GAWAIN 2", "GAWAIN 3", "GAWAIN 4"]
+        : ["ACTIVITY 1", "ACTIVITY 2", "ACTIVITY 3", "ACTIVITY 4"];
 
-    const colPositions = [135, 1020];
-    const rowPositions = [275, 655];
+    if (tasks.length === 1) {
+      const bx = 180;
+      const by = 330;
+      const bw = 1560;
+      const bh = 430;
+      ctx.fillStyle = scheme.cardBg;
+      ctx.strokeStyle = inkColor;
+      ctx.lineWidth = 4.5;
+      drawRoundedRect(ctx, bx, by, bw, bh, 42);
+      ctx.fill();
+      ctx.stroke();
 
-    tasks.forEach((task, idx) => {
-      const col = idx % 2;
-      const row = Math.floor(idx / 2);
-      const bx = colPositions[col];
-      const by = rowPositions[row];
-
-      // Playful Cartoon Kid Emblem on the left matching 10.jpg!
       drawPlayfulCharacterEmblem(
         ctx,
-        bx + 92,
-        by + 118,
-        88,
-        badgeColors[idx % badgeColors.length],
-        idx
+        bx + 150,
+        by + bh / 2,
+        106,
+        badgeColors[0],
+        0
       );
 
-      // Bold Playful Subheading + Activity Prompt on the right
       ctx.fillStyle = inkColor;
-      ctx.font = `900 36px ${font.titleFont}`;
+      ctx.font = `900 40px ${font.titleFont}`;
       ctx.textBaseline = "top";
-      ctx.fillText(subLabels[idx] || `ITEM ${idx + 1}`, bx + 215, by + 12);
+      ctx.fillText(subLabels[0], bx + 310, by + 68);
 
-      ctx.font = `500 28px ${font.bodyFont}`;
-      const lines = wrapCanvasLines(ctx, task, 560).slice(0, 5);
-      let ly = by + 68;
+      ctx.font = `500 34px ${font.bodyFont}`;
+      const lines = wrapCanvasLines(ctx, tasks[0], bw - 370).slice(0, 5);
+      let ly = by + 136;
       for (const l of lines) {
-        ctx.fillText(l, bx + 215, ly);
-        ly += 39;
+        ctx.fillText(l, bx + 310, ly);
+        ly += 48;
       }
-    });
+    } else if (tasks.length === 2) {
+      const cardW = 810;
+      const cardH = 420;
+      const colPositions = [125, 985];
+      const by = 330;
+
+      tasks.forEach((task, idx) => {
+        const bx = colPositions[idx];
+        ctx.fillStyle = scheme.cardBg;
+        ctx.strokeStyle = inkColor;
+        ctx.lineWidth = 4.5;
+        drawRoundedRect(ctx, bx, by, cardW, cardH, 38);
+        ctx.fill();
+        ctx.stroke();
+
+        drawPlayfulCharacterEmblem(
+          ctx,
+          bx + 115,
+          by + cardH / 2,
+          86,
+          badgeColors[idx % badgeColors.length],
+          idx
+        );
+
+        ctx.fillStyle = inkColor;
+        ctx.font = `900 36px ${font.titleFont}`;
+        ctx.textBaseline = "top";
+        ctx.fillText(subLabels[idx], bx + 230, by + 56);
+
+        ctx.font = `500 30px ${font.bodyFont}`;
+        const lines = wrapCanvasLines(ctx, task, cardW - 270).slice(0, 6);
+        let ly = by + 120;
+        for (const l of lines) {
+          ctx.fillText(l, bx + 230, ly);
+          ly += 42;
+        }
+      });
+    } else {
+      const colPositions = [135, 1020];
+      const rowPositions = [275, 655];
+
+      tasks.forEach((task, idx) => {
+        const col = idx % 2;
+        const row = Math.floor(idx / 2);
+        const bx = colPositions[col];
+        const by = rowPositions[row];
+
+        drawPlayfulCharacterEmblem(
+          ctx,
+          bx + 92,
+          by + 118,
+          88,
+          badgeColors[idx % badgeColors.length],
+          idx
+        );
+
+        ctx.fillStyle = inkColor;
+        ctx.font = `900 36px ${font.titleFont}`;
+        ctx.textBaseline = "top";
+        ctx.fillText(subLabels[idx] || `ITEM ${idx + 1}`, bx + 215, by + 12);
+
+        ctx.font = `500 28px ${font.bodyFont}`;
+        const lines = wrapCanvasLines(ctx, task, 560).slice(0, 5);
+        let ly = by + 68;
+        for (const l of lines) {
+          ctx.fillText(l, bx + 215, ly);
+          ly += 39;
+        }
+      });
+    }
   } else if (
     designPage.layoutKind === "integration-matrix" &&
     designPage.integrations &&
@@ -3096,11 +3438,11 @@ export async function generateSlideBotEditablePptx(
         line: { color: ink, pt: 2.2 },
       });
     } else if (dp.layoutKind === "activity-grid") {
-      // 2x2 Illustrated Activity Grid matching 10.jpg
+      // Adaptive Illustrated Activity Grid (1, 2, or 2x2 balanced layout)
       slide.addText(dp.title.toUpperCase(), {
         x: 0.85,
         y: 0.55,
-        w: 11.2,
+        w: 11.6,
         h: 0.9,
         fontFace: font.titleFont,
         fontSize: font.sizes.pageTitle,
@@ -3111,62 +3453,187 @@ export async function generateSlideBotEditablePptx(
       });
 
       const tasks = expandBulletsForCards(dp.bullets, 4);
-      const subLabels = isFilipinoSlide
-        ? ["GAWAIN 1", "GAWAIN 2", "GAWAIN 3", "GAWAIN 4"]
-        : ["STEP 1", "STEP 2", "STEP 3", "STEP 4"];
+      const subLabels =
+        tasks.length === 1
+          ? isFilipinoSlide
+            ? ["GAWAIN NATIN"]
+            : ["OUR ACTIVITY"]
+          : isFilipinoSlide
+          ? ["GAWAIN 1", "GAWAIN 2", "GAWAIN 3", "GAWAIN 4"]
+          : ["ACTIVITY 1", "ACTIVITY 2", "ACTIVITY 3", "ACTIVITY 4"];
 
-      tasks.forEach((task, tIdx) => {
-        const col = tIdx % 2;
-        const row = Math.floor(tIdx / 2);
-        const bx = col === 0 ? 0.85 : 6.85;
-        const by = row === 0 ? 1.85 : 4.45;
+      if (tasks.length === 1) {
+        const bx = 1.1;
+        const by = 2.15;
+        const bw = 11.13;
+        const bh = 3.6;
 
-        slide.addShape(pptx.ShapeType.ellipse, {
+        slide.addShape(pptx.ShapeType.roundRect, {
           x: bx,
-          y: by + 0.25,
-          w: 1.25,
-          h: 1.25,
-          fill: { color: badgePalette[tIdx % badgePalette.length] },
+          y: by,
+          w: bw,
+          h: bh,
+          fill: { color: hex(scheme.cardBg) },
+          line: { color: ink, pt: 2.2 },
+          rectRadius: 0.25,
+        });
+        slide.addShape(pptx.ShapeType.ellipse, {
+          x: bx + 0.55,
+          y: by + 1.05,
+          w: 1.45,
+          h: 1.45,
+          fill: { color: badgePalette[0] },
           line: { color: ink, pt: 2.2 },
         });
-        slide.addText(String(tIdx + 1), {
-          x: bx,
-          y: by + 0.25,
-          w: 1.25,
-          h: 1.25,
+        slide.addText("1", {
+          x: bx + 0.55,
+          y: by + 1.05,
+          w: 1.45,
+          h: 1.45,
           fontFace: font.titleFont,
-          fontSize: 32,
+          fontSize: 36,
           bold: true,
           color: ink,
           align: "center",
           valign: "middle",
         });
-
-        slide.addText(subLabels[tIdx] || `ITEM ${tIdx + 1}`, {
-          x: bx + 1.48,
-          y: by,
-          w: 4.1,
-          h: 0.5,
+        slide.addText(subLabels[0], {
+          x: bx + 2.35,
+          y: by + 0.55,
+          w: bw - 2.8,
+          h: 0.6,
           fontFace: font.titleFont,
-          fontSize: 20,
+          fontSize: 24,
           bold: true,
           color: ink,
           align: "left",
           valign: "middle",
         });
-
-        slide.addText(task, {
-          x: bx + 1.48,
-          y: by + 0.52,
-          w: 4.15,
-          h: 1.65,
+        slide.addText(tasks[0], {
+          x: bx + 2.35,
+          y: by + 1.25,
+          w: bw - 2.8,
+          h: 2.0,
           fontFace: font.bodyFont,
-          fontSize: 17,
+          fontSize: 21,
           color: ink,
           align: "left",
           valign: "top",
         });
-      });
+      } else if (tasks.length === 2) {
+        const cardW = 5.65;
+        const cardH = 3.65;
+        const by = 2.1;
+
+        tasks.forEach((task, tIdx) => {
+          const bx = tIdx === 0 ? 0.85 : 6.83;
+          slide.addShape(pptx.ShapeType.roundRect, {
+            x: bx,
+            y: by,
+            w: cardW,
+            h: cardH,
+            fill: { color: hex(scheme.cardBg) },
+            line: { color: ink, pt: 2.2 },
+            rectRadius: 0.24,
+          });
+          slide.addShape(pptx.ShapeType.ellipse, {
+            x: bx + 0.35,
+            y: by + 1.15,
+            w: 1.25,
+            h: 1.25,
+            fill: { color: badgePalette[tIdx % badgePalette.length] },
+            line: { color: ink, pt: 2.2 },
+          });
+          slide.addText(String(tIdx + 1), {
+            x: bx + 0.35,
+            y: by + 1.15,
+            w: 1.25,
+            h: 1.25,
+            fontFace: font.titleFont,
+            fontSize: 32,
+            bold: true,
+            color: ink,
+            align: "center",
+            valign: "middle",
+          });
+          slide.addText(subLabels[tIdx], {
+            x: bx + 1.8,
+            y: by + 0.45,
+            w: cardW - 2.1,
+            h: 0.55,
+            fontFace: font.titleFont,
+            fontSize: 21,
+            bold: true,
+            color: ink,
+            align: "left",
+            valign: "middle",
+          });
+          slide.addText(task, {
+            x: bx + 1.8,
+            y: by + 1.05,
+            w: cardW - 2.1,
+            h: 2.25,
+            fontFace: font.bodyFont,
+            fontSize: 18,
+            color: ink,
+            align: "left",
+            valign: "top",
+          });
+        });
+      } else {
+        tasks.forEach((task, tIdx) => {
+          const col = tIdx % 2;
+          const row = Math.floor(tIdx / 2);
+          const bx = col === 0 ? 0.85 : 6.85;
+          const by = row === 0 ? 1.85 : 4.45;
+
+          slide.addShape(pptx.ShapeType.ellipse, {
+            x: bx,
+            y: by + 0.25,
+            w: 1.25,
+            h: 1.25,
+            fill: { color: badgePalette[tIdx % badgePalette.length] },
+            line: { color: ink, pt: 2.2 },
+          });
+          slide.addText(String(tIdx + 1), {
+            x: bx,
+            y: by + 0.25,
+            w: 1.25,
+            h: 1.25,
+            fontFace: font.titleFont,
+            fontSize: 32,
+            bold: true,
+            color: ink,
+            align: "center",
+            valign: "middle",
+          });
+
+          slide.addText(subLabels[tIdx] || `ITEM ${tIdx + 1}`, {
+            x: bx + 1.48,
+            y: by,
+            w: 4.1,
+            h: 0.5,
+            fontFace: font.titleFont,
+            fontSize: 20,
+            bold: true,
+            color: ink,
+            align: "left",
+            valign: "middle",
+          });
+
+          slide.addText(task, {
+            x: bx + 1.48,
+            y: by + 0.52,
+            w: 4.15,
+            h: 1.65,
+            fontFace: font.bodyFont,
+            fontSize: 17,
+            color: ink,
+            align: "left",
+            valign: "top",
+          });
+        });
+      }
     } else if (
       dp.layoutKind === "integration-matrix" &&
       dp.integrations &&

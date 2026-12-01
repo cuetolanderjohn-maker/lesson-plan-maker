@@ -39,6 +39,7 @@ import {
   getDefaultPresetForPlan,
   buildInitialLessonOutline,
   refineOutlineWithAI,
+  polishOutlineForStudentsWithAI,
   generateStyleDesignPlan,
   generateSlideBotSlideImage,
   refineSingleSlideWithAI,
@@ -148,9 +149,12 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const slideImageMatRef = useRef<HTMLInputElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const hasEditedOutlineRef = useRef(false);
 
   useEffect(() => {
+    let cancelled = false;
     if (isOpen) {
+      hasEditedOutlineRef.current = false;
       const presetKey = getDefaultPresetForPlan(plan);
       const preset =
         SLIDEBOT_STYLE_PRESETS[presetKey] || SLIDEBOT_STYLE_PRESETS.storybook;
@@ -178,14 +182,40 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
       setMessages([
         {
           role: "assistant",
-          text: `SlideBot AI Workbench ready! I prepared a focused ${initialOutline.length}-slide classroom standard deck for "${lessonTitle}"${
+          text: `SlideBot AI Workbench ready! I prepared a student-facing ${initialOutline.length}-slide classroom presentation for "${lessonTitle}"${
             lessonCtx.hasStory
-              ? " (including dedicated Story slides & BlinkShot visuals)"
-              : " (focused strictly on lesson context & classroom activities)"
-          }. Edit any slide, click "BlinkShot Visual" on any slide, or click "Generate Slides Now" to render the deck.`,
+              ? " (with Story slides & storybook visuals)"
+              : " (focused on student-friendly lesson concepts & activities)"
+          }. Polishing slides for class presentation...`,
         },
       ]);
+
+      polishOutlineForStudentsWithAI(
+        initialOutline,
+        plan,
+        profile.geminiApiKey
+      )
+        .then((polished) => {
+          if (cancelled || hasEditedOutlineRef.current) return;
+          setOutline(polished);
+          setMessages((prev) =>
+            prev.map((m, idx) =>
+              idx === 0 && m.role === "assistant"
+                ? {
+                    ...m,
+                    text: `SlideBot AI Workbench ready! All ${polished.length} slides for "${lessonTitle}" are written directly for your students — no teacher-script notes. Edit any slide or click "Generate Slides Now".`,
+                  }
+                : m
+            )
+          );
+        })
+        .catch(() => {
+          // Deterministic student-facing outline is already loaded
+        });
     }
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen, plan, profile]);
 
   useEffect(() => {
@@ -386,6 +416,7 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
           profile.geminiApiKey
         );
         setOutline(updated);
+        hasEditedOutlineRef.current = true;
         pushMsg(
           "assistant",
           `Updated the ${updated.length}-slide outline based on your feedback.`
@@ -511,6 +542,7 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
         prompt,
         style: styleSlug,
         iterativeMode: false,
+        seed: Math.floor(Math.random() * 980000) + 1,
         apiKey: profile.geminiApiKey,
       });
       if (!dataUri) {
@@ -854,7 +886,8 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
                   <div className="flex items-center space-x-2">
                     <button
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
+                        hasEditedOutlineRef.current = true;
                         setOutline((prev) => [
                           ...prev,
                           {
@@ -863,8 +896,8 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
                             title: "New Classroom Slide",
                             content: "Key point 1\nKey point 2",
                           },
-                        ])
-                      }
+                        ]);
+                      }}
                       className={`inline-flex items-center space-x-1 px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${bgCard}`}
                     >
                       <Plus className="w-3.5 h-3.5" />
@@ -909,15 +942,16 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
                             <input
                               type="text"
                               value={item.theme}
-                              onChange={(e) =>
+                              onChange={(e) => {
+                                hasEditedOutlineRef.current = true;
                                 setOutline((prev) =>
                                   prev.map((p, i) =>
                                     i === idx
                                       ? { ...p, theme: e.target.value }
                                       : p
                                   )
-                                )
-                              }
+                                );
+                              }}
                               className="text-xs font-semibold bg-transparent border-b border-transparent focus:border-blue-500 px-1 py-0.5 min-w-0 flex-1 truncate"
                             />
                           </div>
@@ -980,28 +1014,30 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
                         <input
                           type="text"
                           value={item.title}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            hasEditedOutlineRef.current = true;
                             setOutline((prev) =>
                               prev.map((p, i) =>
                                 i === idx ? { ...p, title: e.target.value } : p
                               )
-                            )
-                          }
+                            );
+                          }}
                           className={`w-full text-sm font-bold px-2.5 py-1.5 rounded-xl border ${bgSub}`}
                         />
 
                         <textarea
                           rows={3}
                           value={item.content}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            hasEditedOutlineRef.current = true;
                             setOutline((prev) =>
                               prev.map((p, i) =>
                                 i === idx
                                   ? { ...p, content: e.target.value }
                                   : p
                               )
-                            )
-                          }
+                            );
+                          }}
                           className={`w-full text-xs leading-relaxed px-2.5 py-1.5 rounded-xl border ${bgSub}`}
                         />
 

@@ -6,6 +6,8 @@ import {
   generateSlideBotSlideImage,
   generateSlideBotEditablePptx,
   stripAnswerHints,
+  splitSentencesSafely,
+  toStudentFacingClassroomText,
   getDefaultPresetForPlan,
   SLIDEBOT_STYLE_PRESETS,
   type SlideBotSettings,
@@ -143,4 +145,35 @@ test("SlideBot AI maps every slide to distinct playful visual layouts (zero plai
   assert.ok(bytes.length > 10000, `Expected PPTX > 10KB, got ${bytes.length}`);
   assert.strictEqual(bytes[0], 0x50); // 'P'
   assert.strictEqual(bytes[1], 0x4b); // 'K'
+});
+
+test("SlideBot never splits abbreviations like pp. across activity cards and converts teacher scripts to student-facing prompts", () => {
+  const safeParts = splitSentencesSafely(
+    "Worktext Activity A & B: Drawing school and school bag items (pp. 133-134)."
+  );
+  assert.strictEqual(safeParts.length, 1);
+  assert.ok(!safeParts.some((p) => /\(pp\.$/.test(p)));
+
+  const studentActivity = toStudentFacingClassroomText(
+    "Worktext Activity A & B: Drawing school and school bag items (pp. 133-134)",
+    false,
+    "activity"
+  );
+  assert.ok(!/\bpp\.\b/i.test(studentActivity));
+  assert.ok(studentActivity.includes("Pages 133-134"));
+  assert.ok(!/^Worktext Activity/i.test(studentActivity));
+
+  for (const p of [sampleMatatagPlan, sampleK2SciencePlan, sampleK2RvePlan]) {
+    const slides = buildInitialLessonOutline(p, defaultTeacherProfile);
+    for (const slide of slides) {
+      assert.ok(
+        !/\bthe teacher will\b/i.test(slide.content),
+        `Found teacher-facing phrasing on Slide ${slide.page}: ${slide.content}`
+      );
+      assert.ok(
+        !/\bpp\.\b/i.test(slide.content),
+        `Found raw 'pp.' abbreviation on Slide ${slide.page}: ${slide.content}`
+      );
+    }
+  }
 });

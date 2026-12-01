@@ -69,6 +69,7 @@ function isLegacyOrFallbackIllustration(url?: string): boolean {
     url.includes("blouseGrad_") ||
     url.includes("bgGrad_") ||
     url.includes("pollinations.ai") ||
+    url.startsWith("data:image/svg+xml") ||
     url.startsWith("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAZAAAA")
   ) {
     return true;
@@ -173,7 +174,11 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
     setIsGeneratingArt(true);
     setArtFeedback(null);
     try {
-      const nextSeed = Math.floor((Date.now() % 900000) + variationSeed + 1);
+      const nextSeed = Math.floor(
+        ((Date.now() + variationSeed * 137 + Math.floor(Math.random() * 5000)) %
+          980000) +
+          1
+      );
       setVariationSeed(nextSeed);
       const nextStyle = customStyle || getDefaultIllustrationStyle(plan);
       const activePrompt = (overridePrompt ?? blinkPrompt).trim();
@@ -202,14 +207,14 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
           ...plan,
           generatedIllustrationUrl: dataUri,
           illustrationCaption: ctx.caption,
-          blinkshotPrompt: activePrompt,
+          blinkshotPrompt: activePrompt || buildBlinkshotPromptFromPlan(plan),
           blinkshotStyle: activeBlinkStyle,
           illustrationStyle: nextStyle,
         });
         setArtFeedback("Generated a new 2D storybook illustration.");
       } else {
         setArtFeedback(
-          "The free image servers are currently busy — please click Regenerate Image again in 15–20 seconds."
+          "The free image servers are currently busy — please click Regenerate Image again in a few seconds."
         );
       }
     } finally {
@@ -385,7 +390,7 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
               AI Lesson &amp; Story Image Studio
             </span>
             <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
-              FLUX.1-schnell (Free &bull; No API Key)
+              Free AI Illustrator &bull; No API Key
             </span>
           </div>
 

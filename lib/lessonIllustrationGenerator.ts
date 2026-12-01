@@ -53,7 +53,11 @@ export async function generateUniqueLessonIllustration(
     options?.customPrompt &&
     options.customPrompt.trim().length > 5
       ? sanitizeToWordlessVisualPrompt(options.customPrompt.trim())
-      : await synthesizeVisualOnlyPromptWithGemini(plan, options?.geminiApiKey);
+      : await synthesizeVisualOnlyPromptWithGemini(
+          plan,
+          options?.geminiApiKey,
+          options?.variationSeed
+        );
 
   const styleSlug: BlinkshotStyleSlug =
     options?.blinkshotStyle ||
