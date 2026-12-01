@@ -114,6 +114,23 @@ export default function HomePage() {
   const bentoRef = useRef<HTMLDivElement>(null);
   const studioAnchorRef = useRef<HTMLDivElement>(null);
 
+  const handleSelectGradeLevel = (nextGrade: GradeLevel) => {
+    setGradeLevel(nextGrade);
+    setLearnedContent(null);
+    setErrorMessage(null);
+    setScanWarning(null);
+  };
+
+  const handleSelectSubject = (nextSubject: Subject) => {
+    setSubject(nextSubject);
+    if (nextSubject !== "filipino") {
+      setGradeLevel("kinder2");
+    }
+    setLearnedContent(null);
+    setErrorMessage(null);
+    setScanWarning(null);
+  };
+
   // Load saved profile and history from localStorage with secured Gemini provider and scrubbed keys
   useEffect(() => {
     try {
@@ -938,8 +955,8 @@ export default function HomePage() {
               term={term}
               dateCoverage={dateCoverage}
               bookReference={bookReference}
-              onChangeGrade={setGradeLevel}
-              onChangeSubject={setSubject}
+              onChangeGrade={handleSelectGradeLevel}
+              onChangeSubject={handleSelectSubject}
               onChangeWeekNumber={setWeekNumber}
               onChangeTerm={setTerm}
               onChangeDateCoverage={setDateCoverage}

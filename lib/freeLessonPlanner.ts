@@ -27,9 +27,7 @@ export function generatePlanFromExtractedText(
 
   const templateType: TemplateType =
     meta.templateType ||
-    (meta.gradeLevel === "grade1" || meta.subject === "filipino"
-      ? "matatag"
-      : "lccp");
+    (meta.subject === "filipino" ? "matatag" : "lccp");
 
   if (templateType === "matatag") {
     return buildFreeMatatagPlan(learned, meta, profile);
@@ -323,7 +321,10 @@ function buildFreeLccpPlan(
       schoolYear: profile.schoolYear || "S.Y. 2026-2027",
     },
     subject: displaySubject,
-    gradeLevel: profile.sectionKinder || "Kinder 2",
+    gradeLevel:
+      meta.gradeLevel === "grade1"
+        ? profile.sectionGrade1 || "Grade 1 - OLOPH & OLOG"
+        : profile.sectionKinder || "Kinder 2",
     dateCoverage: weekDate,
     term: termLabel,
     objectives: [

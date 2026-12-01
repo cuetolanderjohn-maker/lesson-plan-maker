@@ -195,7 +195,12 @@ export function buildLccpSystemPrompt(
     : `${meta.weekNumber || "Week 6"} – August 17-21, 2026`;
   const termLabel = meta.term?.replace(/1st\s+Term/i, "Term 1").replace(/2nd\s+Term/i, "Term 2") || "Term 1";
 
-  return `You are an expert Kinder 2 curriculum designer for ${profile.schoolName} (${profile.schoolAddress}), creating a learning plan that copies the EXACT format and writing style of Teacher Kathrynn Ross L. Acola's official LCCP Learning Plans for ${displaySubject}.
+  const isGrade1 = meta.gradeLevel === "grade1";
+  const gradeLabel = isGrade1
+    ? profile.sectionGrade1 || "Grade 1 - OLOPH & OLOG"
+    : profile.sectionKinder || "Kinder 2";
+
+  return `You are an expert ${isGrade1 ? "Grade 1" : "Kinder 2"} curriculum designer for ${profile.schoolName} (${profile.schoolAddress}), creating a learning plan that copies the EXACT format and writing style of Teacher Kathrynn Ross L. Acola's official LCCP Learning Plans for ${displaySubject}.
 
 Analyze the attached textbook/worktext image(s) carefully. Extract the exact lesson title, concepts, bible verse (if RVE), examples, and worktext page activities shown in the image(s).
 If the uploaded image is completely unreadable or blank, return ONLY: {"error": "The textbook image is too blurry or dark to read clearly. Please upload a clearer photo of the lesson page."}
@@ -207,7 +212,7 @@ Follow Teacher Kat's EXACT LCCP Learning Plan work pattern for ${displaySubject}
    - title: "LEARNING PLAN"
    - schoolYear: "${profile.schoolYear}"
    - subject: "${displaySubject}"
-   - gradeLevel: "Kinder 2"
+   - gradeLevel: "${gradeLabel}"
    - dateCoverage: "${weekDate}"
    - term: "${termLabel}"
 2. I Learning Objectives (objectives):

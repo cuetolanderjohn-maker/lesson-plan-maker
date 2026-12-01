@@ -180,7 +180,7 @@ export const SelectorBar: React.FC<SelectorBarProps> = ({
         <div>
           Selected Format:{" "}
           <strong className="text-sage-700 font-semibold">
-            {gradeLevel === "grade1" || subject === "filipino"
+            {subject === "filipino"
               ? "Banghay- Aralin sa FILIPINO (DepEd MATATAG / LCCP Table)"
               : subject === "rve"
               ? "LCCP Learning Plan / 5-Column ADIDSE Religion Table"

@@ -9,9 +9,11 @@ import {
   extractBlinkshotLessonContext,
   buildBlinkshotPromptFromPlan,
   buildBlinkshotPayload,
+  buildLessonImageCacheKey,
   generateBlinkshotImage,
   sanitizeToWordlessVisualPrompt,
 } from "../lib/blinkshotGenerator";
+import { generatePlanFromExtractedText } from "../lib/freeLessonPlanner";
 import {
   sampleMatatagPlan,
   sampleKinder2FilipinoPlan,
@@ -83,4 +85,40 @@ test("Wordless sanitizer strips titles, quotes, lesson numbers and text props fo
     assert.ok(out.length > 20);
     assert.ok(!/["“”\d]/.test(out));
   }
+});
+
+test("Selecting Filipino first and switching to Language, Science, Math, or RVE never gets stuck on Filipino", () => {
+  const subjects: Array<{
+    subject: "language" | "science" | "math" | "rve";
+    expected: string;
+  }> = [
+    { subject: "language", expected: "Language" },
+    { subject: "science", expected: "Science" },
+    { subject: "math", expected: "Mathematics" },
+    { subject: "rve", expected: "RVE" },
+  ];
+
+  for (const s of subjects) {
+    const plan = generatePlanFromExtractedText("Lesson 12: Time to Learn in School", {
+      gradeLevel: "grade1",
+      subject: s.subject,
+    });
+    assert.strictEqual(plan.templateType, "lccp");
+    assert.strictEqual(plan.subject, s.expected);
+  }
+
+  const fil = generatePlanFromExtractedText("Aralin 1: Mabuting Bata", {
+    gradeLevel: "grade1",
+    subject: "filipino",
+  });
+  assert.strictEqual(fil.templateType, "matatag");
+  assert.strictEqual(fil.subject, "FILIPINO");
+});
+
+test("buildLessonImageCacheKey produces deterministic normalized keys across subjects", () => {
+  const k1 = buildLessonImageCacheKey("Language", "Children tidying classroom!", "storybook");
+  const k2 = buildLessonImageCacheKey("Language", "Children tidying classroom!", "storybook");
+  const k3 = buildLessonImageCacheKey("Science", "Children tidying classroom!", "storybook");
+  assert.strictEqual(k1, k2);
+  assert.notStrictEqual(k1, k3);
 });

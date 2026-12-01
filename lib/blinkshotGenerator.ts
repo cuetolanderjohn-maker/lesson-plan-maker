@@ -30,7 +30,11 @@ const GEMINI_SCENE_MODELS = [
 ] as const;
 
 const STRICT_NEGATIVE_TEXT_PROMPT =
-  "text, words, letters, alphabet, numbers, digits, typography, title, heading, caption, subtitle, banner, ribbon, label, sign, signboard, poster, chart, blackboard, chalkboard, whiteboard, speech bubble, thought bubble, watermark, logo, signature, UI, frame, border, book cover text";
+  "deformed anatomy, extra limbs, extra fingers, mutated hands, distorted face, creepy face, ugly, blurry, oil smear, melted, disfigured, crowd, surreal, abstract, text, words, letters, alphabet, numbers, digits, typography, title, heading, caption, subtitle, banner, ribbon, label, sign, signboard, poster, chart, blackboard, chalkboard, whiteboard, speech bubble, thought bubble, watermark, logo, signature, UI, frame, border, book cover text";
+
+const BLINKSHOT_CACHE_STORAGE_KEY = "kat_lesson_image_cache_v1";
+const BLINKSHOT_CACHE_MAX_ENTRIES = 8;
+const inflightGenerationMap = new Map<string, Promise<string | null>>();
 
 export const BLINKSHOT_WIDTH = 1024;
 export const BLINKSHOT_HEIGHT = 768;
@@ -63,21 +67,21 @@ export const BLINKSHOT_STYLE_LABELS: Record<BlinkshotStyleSlug, string> = {
 
 export const BLINKSHOT_STYLE_PROMPTS: Record<BlinkshotStyleSlug, string> = {
   storybook:
-    "Full-bleed wordless children's picture-book painting, warm natural sunlight, expressive faces, soft painted textures, clean uncluttered background completely free of any writing or symbols.",
+    "Crisp 2D children's storybook illustration, 1 to 3 cheerful Filipino children max with clear natural faces and hands, warm morning sunlight, clean uncluttered scenery, full-bleed wordless artwork with zero text or symbols.",
   watercolor:
-    "Full-bleed wordless watercolor children's illustration, gentle fluid brushstrokes, soft pastel gradients, clean plain background completely free of any writing or symbols.",
+    "Crisp 2D watercolor children's storybook illustration, 1 to 3 cheerful Filipino children with clear natural faces and hands, gentle brushstrokes, soft pastel scenery, full-bleed wordless artwork with zero text or symbols.",
   vibrant:
-    "Full-bleed wordless cheerful children's artwork, bright harmonious colors, clear focal characters, clean plain background completely free of any writing or symbols.",
+    "Crisp 2D cheerful children's storybook artwork, 1 to 3 smiling Filipino children with clear faces and hands, bright harmonious colors, clean uncluttered scenery, full-bleed wordless artwork with zero text or symbols.",
   cinematic:
-    "Full-bleed wordless warm sunlit scene, natural depth of field, rich environmental detail, clean background completely free of any writing or symbols.",
+    "Warm sunlit children's illustration, 1 to 3 expressive Filipino children with clear faces and hands, natural depth and clean scenery, full-bleed wordless artwork with zero text or symbols.",
   minimal:
-    "Full-bleed wordless simple flat children's illustration, clean geometric shapes, soft pastel backdrop completely free of any writing or symbols.",
+    "Clean flat 2D children's storybook illustration, 1 to 3 cheerful Filipino children with clear simple shapes, soft pastel backdrop, full-bleed wordless artwork with zero text or symbols.",
   "pop-art":
-    "Full-bleed wordless playful cartoon illustration, bold clean outlines, bright primary colors, plain background completely free of any writing or symbols.",
+    "Playful clean-line cartoon children's storybook illustration, 1 to 3 smiling Filipino children with clear faces and hands, bright primary colors, plain clean backdrop, zero text or symbols.",
   retro:
-    "Full-bleed wordless mid-century picture-book painting, warm nostalgic palette, soft paper texture, plain background completely free of any writing or symbols.",
+    "Charming mid-century 2D children's picture-book illustration, 1 to 3 cheerful Filipino children with clear faces and hands, warm nostalgic palette, full-bleed wordless artwork with zero text or symbols.",
   fantasy:
-    "Full-bleed wordless whimsical storybook painting, magical warm glow, joyful expressions, clean background completely free of any writing or symbols.",
+    "Whimsical crisp 2D children's storybook illustration, 1 to 3 happy Filipino children with clear faces and hands, magical warm golden light, clean scenery, zero text or symbols.",
 };
 
 export interface BlinkshotLessonContext {
@@ -312,17 +316,19 @@ export async function synthesizeVisualOnlyPromptWithGemini(
   if (!apiKey) return fallback;
 
   const ctx = extractBlinkshotLessonContext(plan);
-  const prompt = `You write pure WORDLESS picture-book scene descriptions for an AI image generator.
-Convert this ${ctx.gradeLabel} ${ctx.subject} lesson into ONE single vivid English sentence (22 to 36 words) describing ONLY visible characters, physical actions, wordless objects, and setting.
+  const prompt = `You write pure WORDLESS children's storybook scene descriptions for an AI image generator.
+Convert this ${ctx.gradeLabel} ${ctx.subject} lesson into ONE single clear English visual sentence (20 to 32 words) describing ONLY 1 to 3 cheerful Filipino children, concrete physical objects, a simple real-world action, and a bright setting.
 
+Lesson Subject: ${ctx.subject}
 Lesson Topic: ${ctx.title}
 Lesson Context: ${ctx.contextSummary}
 
 STRICT RULES:
-- Output ONLY the single English visual description sentence.
-- Translate any Filipino/Tagalog concepts into English visual actions and objects.
-- Show the children or characters DIRECTLY doing or experiencing the activity in real life (for example, children smelling flowers, washing hands, counting wooden blocks, tidying a room, or helping friends) — NEVER show a teacher holding up photographs, pictures, cards, or charts.
-- NEVER include quotation marks, titles, lesson numbers, digits, words, letters, signs, posters, banners, labels, boards, chalkboards, flashcards, worksheets, or open books with writing.`;
+- Output ONLY one simple, grounded English visual sentence.
+- Depict 1 to 3 cheerful Filipino children max (NEVER a crowd) with clear joyful faces doing the real-life activity directly (e.g., tidying a sunny bedroom or desk, holding colorful crayons and pencils, counting wooden blocks, smelling garden flowers, helping a friend).
+- Translate any Filipino/Tagalog words into clear English visual actions and objects.
+- Keep the scene simple, grounded, and easy to draw — NEVER abstract or surreal scenes, NEVER show a teacher holding up pictures, cards, worksheets, or charts.
+- NEVER include quotation marks, titles, lesson numbers, digits, words, letters, signs, posters, banners, labels, boards, chalkboards, or open books with writing.`;
 
   for (const model of GEMINI_SCENE_MODELS) {
     try {
@@ -558,104 +564,256 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function generateViaAiHorde(
-  effectivePrompt: string
-): Promise<string | null> {
+export function buildLessonImageCacheKey(
+  subject: string,
+  titleOrPrompt: string,
+  style: BlinkshotStyleSlug = "storybook"
+): string {
+  const norm = `${subject}|${titleOrPrompt}|${style}`
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .slice(0, 96);
+  return norm;
+}
+
+export function getCachedLessonIllustration(cacheKey: string): string | null {
+  if (!cacheKey || typeof window === "undefined" || !window.localStorage) {
+    return null;
+  }
   try {
-    // AI Horde uses " ### " to separate positive prompt from negative prompt,
-    // and 512x512 <= 20 steps qualifies for the instant anonymous priority queue!
-    const hordePrompt = `${effectivePrompt} ### ${STRICT_NEGATIVE_TEXT_PROMPT}`;
-    const startRes = await fetch("https://aihorde.net/api/v2/generate/async", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        apikey: "0000000000",
-        "Client-Agent": "KathrynnLessonPlanMaker:1.0:web",
-      },
-      signal: AbortSignal.timeout(15000),
-      body: JSON.stringify({
-        prompt: hordePrompt,
-        params: {
-          width: 512,
-          height: 512,
-          steps: 18,
-          n: 1,
-        },
-        r2: true,
-      }),
-    });
-    if (!startRes.ok) return null;
+    const raw = window.localStorage.getItem(BLINKSHOT_CACHE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Array<{ key: string; dataUri: string }>;
+    if (!Array.isArray(parsed)) return null;
+    const hit = parsed.find((entry) => entry.key === cacheKey);
+    return hit?.dataUri && hit.dataUri.startsWith("data:image/") ? hit.dataUri : null;
+  } catch {
+    return null;
+  }
+}
 
-    const startData = (await startRes.json()) as { id?: string };
-    if (!startData?.id) return null;
-
-    for (let attempt = 0; attempt < 15; attempt++) {
-      await sleep(2500);
-      const statusRes = await fetch(
-        `https://aihorde.net/api/v2/generate/status/${startData.id}`,
-        {
-          headers: {
-            "Client-Agent": "KathrynnLessonPlanMaker:1.0:web",
-          },
-          signal: AbortSignal.timeout(10000),
-        }
-      );
-      if (!statusRes.ok) continue;
-
-      const statusData = (await statusRes.json()) as {
-        done?: boolean;
-        faulted?: boolean;
-        generations?: Array<{ img?: string }>;
-      };
-
-      if (statusData.faulted) return null;
-      if (statusData.done && statusData.generations?.[0]?.img) {
-        const imgField = statusData.generations[0].img;
-        if (imgField.startsWith("http")) {
-          const r = await fetch(imgField, {
-            signal: AbortSignal.timeout(15000),
-          });
-          if (!r.ok) return null;
-          return await blobToJpegDataUri(await r.blob());
-        } else {
-          const binary =
-            typeof atob !== "undefined"
-              ? atob(imgField)
-              : Buffer.from(imgField, "base64").toString("binary");
-          const bytes = new Uint8Array(binary.length);
-          for (let i = 0; i < binary.length; i++) {
-            bytes[i] = binary.charCodeAt(i);
-          }
-          const blob = new Blob([bytes], { type: "image/webp" });
-          return await blobToJpegDataUri(blob);
-        }
+export function setCachedLessonIllustration(cacheKey: string, dataUri: string): void {
+  if (!cacheKey || !dataUri || typeof window === "undefined" || !window.localStorage) {
+    return;
+  }
+  try {
+    const raw = window.localStorage.getItem(BLINKSHOT_CACHE_STORAGE_KEY);
+    const existing: Array<{ key: string; dataUri: string }> = raw
+      ? JSON.parse(raw)
+      : [];
+    const next = [
+      { key: cacheKey, dataUri },
+      ...(Array.isArray(existing) ? existing.filter((e) => e.key !== cacheKey) : []),
+    ];
+    for (let limit = BLINKSHOT_CACHE_MAX_ENTRIES; limit >= 1; limit--) {
+      try {
+        window.localStorage.setItem(
+          BLINKSHOT_CACHE_STORAGE_KEY,
+          JSON.stringify(next.slice(0, limit))
+        );
+        return;
+      } catch {
+        // Evict oldest cached images if localStorage quota is tight
       }
     }
   } catch {
-    // AI Horde unavailable
+    // Ignore storage unavailability
+  }
+}
+
+async function generateViaAiHorde(
+  effectivePrompt: string
+): Promise<string | null> {
+  // Never use unpinned random SD 1.5 workers (which cause blurry hallucinations).
+  // Use Dreamshaper (instant ~5s, 512x384 <= 5 kudos) or Flux.1-Schnell fp8 (4 steps <= 4 kudos).
+  const candidateConfigs: Array<{
+    models: string[];
+    width: number;
+    height: number;
+    steps: number;
+    cfg_scale: number;
+    maxPolls: number;
+  }> = [
+    {
+      models: ["Dreamshaper", "Deliberate"],
+      width: 512,
+      height: 384,
+      steps: 18,
+      cfg_scale: 7,
+      maxPolls: 8,
+    },
+    {
+      models: ["Flux.1-Schnell fp8 (Compact)"],
+      width: 512,
+      height: 384,
+      steps: 4,
+      cfg_scale: 1,
+      maxPolls: 8,
+    },
+  ];
+
+  const hordePrompt = `${effectivePrompt} ### ${STRICT_NEGATIVE_TEXT_PROMPT}`;
+
+  for (const cfg of candidateConfigs) {
+    try {
+      const startRes = await fetch("https://aihorde.net/api/v2/generate/async", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          apikey: "0000000000",
+          "Client-Agent": "KathrynnLessonPlanMaker:1.0:web",
+        },
+        signal: AbortSignal.timeout(12000),
+        body: JSON.stringify({
+          prompt: hordePrompt,
+          models: cfg.models,
+          params: {
+            width: cfg.width,
+            height: cfg.height,
+            steps: cfg.steps,
+            cfg_scale: cfg.cfg_scale,
+            n: 1,
+          },
+          r2: true,
+        }),
+      });
+      if (!startRes.ok) continue;
+
+      const startData = (await startRes.json()) as { id?: string };
+      if (!startData?.id) continue;
+
+      for (let attempt = 0; attempt < cfg.maxPolls; attempt++) {
+        await sleep(2200);
+        const statusRes = await fetch(
+          `https://aihorde.net/api/v2/generate/status/${startData.id}`,
+          {
+            headers: {
+              "Client-Agent": "KathrynnLessonPlanMaker:1.0:web",
+            },
+            signal: AbortSignal.timeout(8000),
+          }
+        );
+        if (!statusRes.ok) continue;
+
+        const statusData = (await statusRes.json()) as {
+          done?: boolean;
+          faulted?: boolean;
+          generations?: Array<{ img?: string }>;
+        };
+
+        if (statusData.faulted) break;
+        if (statusData.done && statusData.generations?.[0]?.img) {
+          const imgField = statusData.generations[0].img;
+          if (imgField.startsWith("http")) {
+            const r = await fetch(imgField, {
+              signal: AbortSignal.timeout(15000),
+            });
+            if (!r.ok) break;
+            return await blobToJpegDataUri(await r.blob());
+          } else {
+            const binary =
+              typeof atob !== "undefined"
+                ? atob(imgField)
+                : Buffer.from(imgField, "base64").toString("binary");
+            const bytes = new Uint8Array(binary.length);
+            for (let i = 0; i < binary.length; i++) {
+              bytes[i] = binary.charCodeAt(i);
+            }
+            const blob = new Blob([bytes], { type: "image/webp" });
+            return await blobToJpegDataUri(blob);
+          }
+        }
+      }
+    } catch {
+      // Try next curated Horde config
+    }
   }
 
   return null;
+}
+
+async function generateViaSubnpFlux(
+  effectivePrompt: string
+): Promise<string | null> {
+  try {
+    const res = await fetch("https://subnp.com/api/free/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(15000),
+      body: JSON.stringify({
+        model: "flux",
+        prompt: effectivePrompt,
+      }),
+    });
+    if (!res.ok) return null;
+    const sseText = await res.text();
+    const urlMatch = sseText.match(/https?:\/\/[^"\s\\]+/);
+    if (!urlMatch?.[0]) return null;
+    const imgRes = await fetch(urlMatch[0], {
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!imgRes.ok) return null;
+    return await blobToJpegDataUri(await imgRes.blob());
+  } catch {
+    return null;
+  }
 }
 
 export async function generateBlinkshotImage(
   input: BlinkshotGenerationRequest
 ): Promise<string | null> {
   const payload = buildBlinkshotPayload(input);
+  const styleSlug: BlinkshotStyleSlug =
+    input.style && BLINKSHOT_STYLE_PROMPTS[input.style]
+      ? input.style
+      : "storybook";
+  const cacheKey = buildLessonImageCacheKey("global", payload.effectivePrompt, styleSlug);
 
-  // 1. Primary 3-Space Keyless Hugging Face Pool (FLUX.1-schnell -> FLUX.1-merged -> SD 3.5 Turbo)
-  const hfResult = await generateViaHuggingFaceSpacePool(
-    payload.effectivePrompt,
-    payload.width,
-    payload.height,
-    payload.steps,
-    payload.seed
-  );
-  if (hfResult) return hfResult;
+  if (typeof input.seed !== "number") {
+    const cached = getCachedLessonIllustration(cacheKey);
+    if (cached) return cached;
+  }
 
-  // 2. Automatic Backup: Free Keyless AI Horde Priority Queue (512x512)
-  const hordeResult = await generateViaAiHorde(payload.effectivePrompt);
-  if (hordeResult) return hordeResult;
+  const existingInflight = inflightGenerationMap.get(cacheKey);
+  if (existingInflight) {
+    return existingInflight;
+  }
 
-  return null;
+  const workPromise = (async () => {
+    // 1. Primary 3-Space Keyless Hugging Face Pool (FLUX.1-schnell -> FLUX.1-merged -> SD 3.5 Turbo)
+    const hfResult = await generateViaHuggingFaceSpacePool(
+      payload.effectivePrompt,
+      payload.width,
+      payload.height,
+      payload.steps,
+      payload.seed
+    );
+    if (hfResult) {
+      setCachedLessonIllustration(cacheKey, hfResult);
+      return hfResult;
+    }
+
+    // 2. Independent ZeroGPU-Free FLUX Mirror
+    const subnpResult = await generateViaSubnpFlux(payload.effectivePrompt);
+    if (subnpResult) {
+      setCachedLessonIllustration(cacheKey, subnpResult);
+      return subnpResult;
+    }
+
+    // 3. Curated Clean Backup: Dreamshaper / Flux.1-Schnell fp8 on AI Horde (no random SD 1.5 workers)
+    const hordeResult = await generateViaAiHorde(payload.effectivePrompt);
+    if (hordeResult) {
+      setCachedLessonIllustration(cacheKey, hordeResult);
+      return hordeResult;
+    }
+
+    return null;
+  })();
+
+  inflightGenerationMap.set(cacheKey, workPromise);
+  try {
+    return await workPromise;
+  } finally {
+    inflightGenerationMap.delete(cacheKey);
+  }
 }

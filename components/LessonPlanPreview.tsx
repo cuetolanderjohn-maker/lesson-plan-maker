@@ -113,13 +113,14 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
       Boolean(plan.generatedIllustrationUrl) &&
       !isLegacyOrFallbackIllustration(plan.generatedIllustrationUrl);
 
-    if (hasValidImage) {
+    if (hasValidImage || Boolean(plan.blinkshotPrompt)) {
       lastRenderedIdentityRef.current = planIdentityKey;
       return;
     }
     if (lastRenderedIdentityRef.current === planIdentityKey) {
       return;
     }
+    lastRenderedIdentityRef.current = planIdentityKey;
 
     (async () => {
       setIsGeneratingArt(true);
@@ -135,13 +136,10 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
             blinkshotStyle: blinkStyle,
             customPrompt: promptToUse,
             iterativeMode,
-            variationSeed,
-            forceNewGeneration: true,
             geminiApiKey: profile.geminiApiKey,
           }
         );
         if (!cancelled && dataUri) {
-          lastRenderedIdentityRef.current = planIdentityKey;
           onUpdatePlan({
             ...plan,
             generatedIllustrationUrl: dataUri,
@@ -152,7 +150,7 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
           });
         }
       } catch (err) {
-        console.warn("Gemini image render skipped:", err);
+        console.warn("Storybook image render skipped:", err);
       } finally {
         if (!cancelled) {
           setIsGeneratingArt(false);

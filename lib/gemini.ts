@@ -45,7 +45,7 @@ export async function generateLessonPlanWithGemini(
 
   const templateType: TemplateType =
     meta.templateType ||
-    (meta.gradeLevel === "grade1" || meta.subject === "filipino" ? "matatag" : "lccp");
+    (meta.subject === "filipino" ? "matatag" : "lccp");
 
   const systemInstruction =
     templateType === "matatag"
